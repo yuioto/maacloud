@@ -1,5 +1,6 @@
 //! Reconcile named, persistent seats. Never clone an account to fill capacity.
 mod host;
+mod kubernetes;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -30,6 +31,7 @@ pub struct Config {
     max_running: Option<usize>,
     idle_seconds: u64,
     poll_seconds: u64,
+    kubernetes: Option<kubernetes::Settings>,
 }
 
 impl Default for Config {
@@ -40,6 +42,7 @@ impl Default for Config {
             max_running: None,
             idle_seconds: 60,
             poll_seconds: 2,
+            kubernetes: None,
         }
     }
 }
@@ -252,15 +255,27 @@ pub fn run(url: &str, dir: &Path, path: &Path) -> Result<()> {
     for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
         signal_hook::flag::register(sig, Arc::clone(&stop))?;
     }
-    let mut fleet = Fleet::load(url, dir, &cfg, "agent")?;
-    let mut runtime = host::Host::new(url, dir)?;
+    let role = if cfg.kubernetes.is_some() {
+        "fleet"
+    } else {
+        "agent"
+    };
+    let mut fleet = Fleet::load(url, dir, &cfg, role)?;
+    let mut runtime: Box<dyn Runtime> = match cfg.kubernetes {
+        Some(settings) => Box::new(kubernetes::Cluster::new(
+            settings,
+            url,
+            cfg.fixed.iter().chain(&cfg.elastic),
+        )?),
+        None => Box::new(host::Host::new(url, dir)?),
+    };
     eprintln!(
         "Fleet ready. Fixed {}, elastic capacity {}",
         fleet.fixed.len(),
         fleet.limit
     );
     while !stop.load(Ordering::Relaxed) {
-        fleet.reconcile(&mut runtime);
+        fleet.reconcile(runtime.as_mut());
         for _ in 0..cfg.poll_seconds * 10 {
             if stop.load(Ordering::Relaxed) {
                 break;

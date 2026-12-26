@@ -107,7 +107,7 @@ pub struct Link {
     base: String,
     http: ureq::Agent,
 }
-pub(crate) fn endpoint(url: &str, seconds: u64) -> Result<ureq::Agent> {
+pub(crate) fn validate_endpoint(url: &str) -> Result<()> {
     let uri: ureq::http::Uri = url.parse()?;
     ensure!(
         uri.authority().is_some_and(|s| !s.as_str().contains('@'))
@@ -121,6 +121,10 @@ pub(crate) fn endpoint(url: &str, seconds: u64) -> Result<ureq::Agent> {
                 && matches!(uri.host(), Some("127.0.0.1" | "[::1]" | "localhost"))),
         "use HTTPS for remote connections"
     );
+    Ok(())
+}
+pub(crate) fn endpoint(url: &str, seconds: u64) -> Result<ureq::Agent> {
+    validate_endpoint(url)?;
     Ok(ureq::Agent::config_builder()
         .max_redirects(0)
         .proxy(None)
