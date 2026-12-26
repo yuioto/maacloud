@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 pub(super) struct Assistant {
     jobs: BTreeMap<String, Value>,
     allow_stop: bool,
-    allow_response: bool,
+    pub(super) allow_response: bool,
     cooldown_seconds: i64,
     daily_limit: i64,
 }
@@ -131,21 +131,34 @@ impl Runner {
     // No labels, parameters, template names, controller IDs, logs or media.
     fn overview(&self) -> Result<Value> {
         let mut q = self.db.prepare(
-            "SELECT r.id,r.engine,r.state,a.run IS NOT NULL
-             FROM runs r LEFT JOIN assistant_starts a ON a.run=r.id ORDER BY r.rowid DESC LIMIT 10",
+            "SELECT r.id,r.engine,r.state,a.run IS NOT NULL,
+                    i.phase,i.decision,h.outcome,p.state
+             FROM runs r LEFT JOIN assistant_starts a ON a.run=r.id
+             LEFT JOIN incidents i ON i.id=r.id LEFT JOIN handoffs h ON h.id=i.id
+             LEFT JOIN runs p ON p.id=i.probe ORDER BY r.rowid DESC LIMIT 10",
         )?;
         let runs = q
             .query_map([], |r| {
-                Ok(json!({
+                let mut run = json!({
                     "id":r.get::<_,String>(0)?,
                     "engine":r.get::<_,String>(1)?,
                     "state":r.get::<_,String>(2)?,
                     "assistant":r.get::<_,bool>(3)?,
-                }))
+                });
+                if let Some(phase) = r.get::<_, Option<String>>(4)? {
+                    run["incident"] = json!({
+                        "phase":phase,
+                        "decision":r.get::<_,Option<String>>(5)?,
+                        "outcome":r.get::<_,Option<String>>(6)?,
+                        "probe_state":r.get::<_,Option<String>>(7)?
+                    });
+                }
+                Ok(run)
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(json!({"busy":self.busy(),"runs":runs,
-            "jobs":self.assistant.jobs.keys().collect::<Vec<_>>(),"allow_stop":self.assistant.allow_stop}))
+            "jobs":self.assistant.jobs.keys().collect::<Vec<_>>(),"allow_stop":self.assistant.allow_stop,
+            "allow_response":self.assistant.allow_response}))
     }
 }
 

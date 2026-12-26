@@ -51,7 +51,7 @@ The assistant starts with read access to a minimal overview and open incident me
 
 | Tool | Arguments | Effect |
 |---|---|---|
-| `node_overview` | None | Read busy state, the latest ten run IDs and states, and approved aliases |
+| `node_overview` | None | Read busy state, approved aliases, permissions and the latest ten runs with incident decisions and outcomes |
 | `incident` | None | Read the latest pending failure, phase and response choices |
 | `observe` | `id` | Receive a permitted image crop, frame token, original crop size and named targets |
 | `recover` | `id`, `frame`, `button` | Request a single approved tap and get a follow-up crop |
@@ -74,6 +74,8 @@ To opt in to actions, merge this example into `state/agent/home/local.json`. The
 ```
 
 Both permission flags default to false. Use up to 32 aliases. Aliases and request IDs use 1–48 ASCII letters, digits, underscores or hyphens. Reuse the same ID after an uncertain reply. Each new attempt consumes a slot before launch, even if it fails. The default per-alias cooldown is 300 seconds and the default shared limit is ten starts in a rolling 24 hours. Review actual game costs before adding real jobs. Never let an agent invent another ID to repeat an uncertain action.
+
+An empty `choices` array means the assistant cannot use `respond`. Visual permissions are separate. If a recovery reply is lost, match the run ID in `node_overview` and check its `incident` field. A missing or unknown outcome requires manual inspection. Do not repeat the tap.
 
 ## Handle failures automatically
 

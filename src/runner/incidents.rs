@@ -96,6 +96,9 @@ impl Runner {
                 choices.push("probe");
             }
         }
+        if role == "assistant" && !self.assistant.allow_response {
+            choices.clear();
+        }
         let mut event =
             json!({"id":id,"engine":engine,"kind":kind,"phase":phase,"choices":choices});
         if fresh

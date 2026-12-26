@@ -13,7 +13,7 @@ const PROTOCOL: &str = "2025-11-25";
 fn tools() -> Value {
     let token = json!({"type":"string","pattern":"^[A-Za-z0-9_-]{1,48}$"});
     json!({"tools":[
-        {"name":"node_overview","description":"Read busy state, recent runs and permitted job aliases. No logs or parameters.",
+        {"name":"node_overview","description":"Read busy state, allowed operations, job aliases and recent runs with incident outcomes. Check this after an uncertain action. No logs or parameters.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
          "annotations":{"readOnlyHint":true}},
         {"name":"incident","description":"Read the latest open engine incident, its phase and response choices. Visual access requires visual=true.",

@@ -9,6 +9,30 @@ fn failed(r: &Runner) -> Result<()> {
 }
 
 #[test]
+fn assistant_sees_only_permitted_actions_and_can_reconcile_a_lost_reply() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = Runner::load(dir.path(), json!({}))?;
+    failed(&r)?;
+    let view = json!({"action":"overview"});
+    assert_eq!(r.delegated("assistant", &view)?["allow_response"], false);
+    assert_eq!(r.incident("assistant")?["choices"], json!([]));
+    assert!(r.respond("assistant", "task", "review").is_err());
+    drop(r);
+    let mut r = Runner::load(dir.path(), json!({"assistant":{"allow_response":true}}))?;
+    assert_eq!(
+        r.incident("assistant")?["choices"],
+        json!(["review", "pause"])
+    );
+    r.respond("assistant", "task", "pause")?;
+    assert!(r.incident("assistant")?.is_null());
+    let status = r.delegated("assistant", &view)?;
+    assert_eq!(status["allow_response"], true);
+    assert_eq!(status["runs"][0]["incident"]["decision"], "pause");
+    assert!(!status.to_string().contains("SECRET"));
+    Ok(())
+}
+
+#[test]
 fn responder_can_only_consume_one_unmodified_incident() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut r = Runner::load(dir.path(), json!({}))?;
