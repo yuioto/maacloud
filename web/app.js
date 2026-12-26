@@ -168,6 +168,8 @@ async function changeEngine() {
     const choice=element('select','');
     choice.add(new Option('Classic MAA','maa'));
     choice.add(new Option('MaaFramework · PI v2','maafw'));
+    if (capabilities?.adb) choice.add(new Option('Android boot status','adb'));
+    if (capabilities?.rrwl) choice.add(new Option('rrwl window status','rrwl'));
     choice.onchange=()=>params({target:choice.value});
     $('choices').replaceChildren(element('label','Inspect'),choice);
     choice.onchange();
