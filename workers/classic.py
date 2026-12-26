@@ -145,6 +145,23 @@ def _pc_fight_rules():
     }
 
 
+def _pc_rules(cfg, job, version):
+    if (
+        cfg.get("maa_backend") not in ("rrwl", "x11")
+        or cfg.get("maa_pc_guard", version == "v6.17.5") is not True
+        or job["engine"] != "maa"
+    ):
+        return {}
+    tasks = {t["type"] for t in job["tasks"]}
+    rules = _pc_fight_rules() if "Fight" in tasks else {}
+    if "Infrast" in tasks:
+        # Home-screen parallax can put the left edge outside the default ROI.
+        # If recognition still fails, don't fall back to changing the theme.
+        rules["InfrastDefault"] = {"roi": [880, 520, 300, 200]}
+        rules["Infrast-Entry"] = {"onErrorNext": []}
+    return rules
+
+
 def _classic(cfg, job, stack):
     root = Path(cfg["maa"]).resolve()
     if os.name == "nt":
@@ -181,18 +198,13 @@ def _classic(cfg, job, stack):
     load = api("LoadResource", boolean, text)
     if not load(os.fsencode(resources)):
         raise RuntimeError("MaaCore resources")
-    if (
-        cfg.get("maa_backend") in ("rrwl", "x11")
-        and cfg.get("maa_pc_guard", version == "v6.17.5") is True
-        and job["engine"] == "maa"
-        and any(t["type"] == "Fight" for t in job["tasks"])
-    ):
+    if rules := _pc_rules(cfg, job, version):
         overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         (overlay / "resource").mkdir()
-        (overlay / "resource/tasks.json").write_text(json.dumps(_pc_fight_rules()), encoding="utf8")
+        (overlay / "resource/tasks.json").write_text(json.dumps(rules), encoding="utf8")
         if not load(os.fsencode(overlay)):
-            raise RuntimeError("Failed to load the MaaCore PC Auto-Deploy check")
-        print("MaaCore PC Auto-Deploy check enabled")
+            raise RuntimeError("Failed to load MaaCore PC recognition rules")
+        print("MaaCore PC recognition rules enabled")
     instance = api("CreateEx", handle, callback, handle)(event, None)
     if not instance:
         raise RuntimeError("MaaCore create")
