@@ -14,7 +14,7 @@ The tests cover signatures and receipt binding, incorrect recipients, tampering,
 
 ## Native engines and launcher
 
-Run these tests only with trusted local installations. They require MaaCore v6.17.5, MaaEnd Linux v2.23.0, [rrwl](https://github.com/yuioto/rrwl), and Zenity. Adjust the paths to match your installation. Run the tests in groups because they require different isolated environments.
+Run these tests only with trusted local installations. They require MaaCore v6.17.5, MaaEnd Linux v2.23.0, [rrwl](https://github.com/yuioto/rrwl), Xwayland, and Zenity. Adjust the paths to match your installation. Run the tests in groups because they require different isolated environments.
 
 ```sh
 export MAACLOUD="$PWD/target/release/maacloud"
@@ -28,8 +28,9 @@ cargo test --locked --release --test launch -- --ignored
 ```
 
 - `native` clears PATH and verifies that both shared libraries can read resources without an interpreter. A missing configured engine causes an immediate failure.
-- `guard_tests` runs real MaaCore in separate processes with synthetic frames. It covers a scale mismatch, the home screen appearing after an announcement clears, a staffing conflict, an Auto Deploy error, and defeat. It verifies that the node sends no clicks before stopping. The defeat case directly exercises the logic that runs after detection. No external device is required.
-- `launch` clears PATH and uses temporary keys and signed tasks to control Zenity on a dedicated fullscreen rrwl display. It verifies that checks, mock tasks, and invalid tasks never launch the program, two valid tasks reuse the same window, the node follows a new ID after the window closes, and the node stops its own foreground program on exit.
+- `guard_tests` runs real MaaCore in separate processes with synthetic frames. It covers a scale mismatch, the home screen appearing after an announcement clears, a staffing conflict, an Auto Deploy error, and defeat. All five cases stop before sending a click. The defeat case directly exercises the logic that runs after detection.
+- Another `guard_tests` case replays 1-7 from the Episode 1 map, skipping navigation to the map and the battle wait. After the Auto Deploy click, the test returns one more frame with the box unchecked. The engine may proceed to squad selection only once the check mark appears. The test verifies input order, actual settlement callbacks, and the number of times the engine exits the results screen. It uses no account and provides no evidence of a real stage clear or item drops.
+- `launch` uses temporary keys and signed tasks to control Zenity on a dedicated fullscreen rrwl display. The native Wayland and `rrwl run` cases clear PATH. The case where both engines share Xwayland puts only Xwayland and xkbcomp on PATH. The tests verify that checks, mock tasks, and invalid tasks never launch the program, two valid tasks reuse the same window, the node follows a new ID after the window closes, and the node stops its own foreground program on exit.
 
 ## Optional system and browser tests
 
