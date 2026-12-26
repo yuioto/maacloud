@@ -159,7 +159,8 @@ fn framework_path_is_explicit_and_does_not_run_installed_tools() {
     assert!(output.status.success());
     let cfg: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(cfg["framework_dir"], json!(dir.join("local SDK/bin")));
-    assert!(cfg.get("python").is_none());
+    assert_eq!(cfg["project"], json!(dir.join("PI")));
+    assert_eq!(cfg["controller"], "ADB");
     assert!(!dir.join("state").exists());
 }
 

@@ -13,7 +13,7 @@ cargo build --locked --release
 
 Open the local link printed in the terminal and choose a mock task under “New task”. When it finishes, click “Log”. By default, MaaCloud stores identities and the database in the state subdirectory of the current directory. The UI listens on 127.0.0.1:8787. Use `maacloud standalone /path/to/state 8790` to change the directory and port. Keep the link and local files private.
 
-A single executable bundles the web UI, SQLite, Rust node adapters, and a WebRTC video encoder. Classic MAA, PI v2, and remote control all work without Python. The execution node uses locally installed engine libraries, project resources, extensions, ADB, or display services as needed. The repository excludes games, accounts, and third-party engines.
+A single executable bundles the web UI, SQLite, Rust node adapters, and a WebRTC video encoder. Both the runtime and tests use Rust. The execution node uses locally installed engine libraries, project resources, extensions, ADB, or display services as needed. The repository excludes games, accounts, and third-party engines.
 
 If you already have MAA or MaaEnd, [reuse your local installation with maacloud setup](docs/engines.md#reuse-an-existing-installation). For an existing Linux game window, choose X11, XWayland, or rrwl in the [local window settings](docs/engines.md#linux-windows). Test read-only capture first and verify the target before enabling input. By default, you keep using your own launcher. You can also configure the node to [launch local games on demand](docs/engines.md#launch-local-games-on-demand) without linking a gaming platform account.
 

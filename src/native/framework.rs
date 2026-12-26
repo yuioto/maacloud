@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use maa_framework::{resource::Resource, tasker::Tasker, toolkit::Toolkit};
 use serde_json::Value;
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
 };
 
@@ -39,28 +39,6 @@ fn library_dir(root: &Path, cfg: &Value) -> Result<PathBuf> {
     }
     if cfg["trust_agents"] == true && root.join("maafw").join(&name).is_file() {
         return Ok(root.join("maafw").canonicalize()?);
-    }
-    // For a pre-upgrade node use only files from the configured venv.
-    // Never invoke its interpreter, import a module, or search the host PATH.
-    if let Some(prefix) = cfg["worker_python"]
-        .as_str()
-        .or_else(|| cfg["python"].as_str())
-        .map(Path::new)
-        .filter(|p| p.is_absolute())
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        && let Ok(entries) = fs::read_dir(prefix.join("lib"))
-    {
-        let mut matches = entries
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with("python"))
-            .map(|e| e.path().join("site-packages/maa/bin"))
-            .filter(|p| p.join(&name).is_file());
-        if let Some(path) = matches.next()
-            && matches.next().is_none()
-        {
-            return Ok(path.canonicalize()?);
-        }
     }
     Err(anyhow!(
         "Use setup --framework to specify the MaaFramework shared library directory"

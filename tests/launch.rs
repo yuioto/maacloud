@@ -1,4 +1,4 @@
-//! End-to-end opt-in launch on a new rrwl display. No game or Python runtime.
+//! End-to-end opt-in launch on a new rrwl display. No game required.
 #[path = "launch/cloudweb.rs"]
 mod cloudweb;
 use anyhow::{Context, Result, ensure};

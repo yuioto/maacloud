@@ -1,6 +1,6 @@
 # Execution nodes and remote takeover
 
-At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. The node itself requires no Python installation. The node administrator chooses all engines and launch settings. Keep real credentials, device addresses, and project resources out of the repository.
+At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. The node administrator chooses all engines and launch settings. Keep real credentials, device addresses, and project resources out of the repository.
 
 ## Reuse an existing installation
 
@@ -184,7 +184,7 @@ The node uses the [MaaFramework Rust bindings](https://github.com/MaaXYZ/maa-fra
 }
 ```
 
-The runtime looks for the directory containing `libMaaFramework.so` in `framework_dir` first, then in `MAAFW_BINARY_PATH`. An invalid explicit path causes an immediate error. With `trust_agents` enabled, the runtime can also use the project's `maafw` directory. When upgrading an older node configured with only an absolute `worker_python` or `python` path, the node can reuse the library in that virtual environment's `lib/python*/site-packages/maa/bin` if it finds exactly one copy. It never invokes the interpreter. `media_python` is no longer used. For new deployments, specify `--framework` directly.
+The runtime looks for the directory containing `libMaaFramework.so` in `framework_dir` first, then in `MAAFW_BINARY_PATH`. An invalid explicit path causes an immediate error. With `trust_agents` enabled, the runtime can also use the project's `maafw` directory. To reuse an existing installation, point `setup --framework` at the SDK directory or its `bin` subdirectory, then check the generated `framework_dir`.
 
 Verify the project's source before enabling `trust_agents`. Extension programs must reside in the project directory or at absolute paths listed in the node's `interpreters` mapping. Third-party projects with scripted extensions must still supply the appropriate interpreter. Pre-tasks must also be listed by name in `allow_pretasks` and selected in the task or preset.
 
