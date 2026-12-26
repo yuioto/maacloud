@@ -19,7 +19,7 @@ fn only_valid_commands_claim_ids_across_restarts() -> anyhow::Result<()> {
     let mut altered = wire.clone();
     altered[0] ^= 1;
     assert!(agent.accept(&trusted, &dk, 105, &altered).is_err());
-    assert_eq!(agent.accept(&trusted, &dk, 105, &wire)?, b"mock.start");
+    assert_eq!(agent.accept(&trusted, &dk, 105, &wire)?.1, b"mock.start");
     drop(agent);
     let mut restarted = Inbox::load(&path)?;
     assert!(restarted.accept(&trusted, &dk, 106, &wire).is_err());

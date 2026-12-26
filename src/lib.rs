@@ -13,6 +13,7 @@ use ml_kem::{
 };
 
 const DOMAIN: &[u8] = b"maacloud/command/v1\0";
+const RESULT: &[u8] = b"maacloud/result/v1\0";
 const MAX_BODY: usize = 1024 * 1024;
 const SIG: usize = 3309;
 const KEM: usize = 1088;
@@ -42,10 +43,29 @@ pub fn seal(
     ticket: Ticket,
     body: &[u8],
 ) -> Result<Vec<u8>> {
+    encrypt(DOMAIN, sender, target, ticket, body)
+}
+
+pub fn seal_result(
+    sender: &SigningKey<MlDsa65>,
+    target: &EncapsulationKey,
+    ticket: Ticket,
+    body: &[u8],
+) -> Result<Vec<u8>> {
+    encrypt(RESULT, sender, target, ticket, body)
+}
+
+fn encrypt(
+    domain: &[u8],
+    sender: &SigningKey<MlDsa65>,
+    target: &EncapsulationKey,
+    ticket: Ticket,
+    body: &[u8],
+) -> Result<Vec<u8>> {
     ticket.validate(ticket.issued)?;
     ensure!(body.len() <= MAX_BODY, "command too large");
     let (ct, key) = target.encapsulate();
-    let mut wire = DOMAIN.to_vec();
+    let mut wire = domain.to_vec();
     wire.extend(ticket.id);
     wire.extend(ticket.issued.to_be_bytes());
     wire.extend(ticket.expires.to_be_bytes());
@@ -75,9 +95,31 @@ fn open(
     now: u64,
     wire: &[u8],
 ) -> Result<(Ticket, Vec<u8>)> {
-    let min = DOMAIN.len() + HEADER + KEM + 16 + SIG;
+    decrypt(DOMAIN, trusted, recipient, now, wire)
+}
+
+pub fn open_result(
+    trusted: &VerifyingKey<MlDsa65>,
+    recipient: &DecapsulationKey,
+    expected: Ticket,
+    now: u64,
+    wire: &[u8],
+) -> Result<Vec<u8>> {
+    let (ticket, data) = decrypt(RESULT, trusted, recipient, now, wire)?;
+    ensure!(ticket == expected, "unexpected result ticket");
+    Ok(data)
+}
+
+fn decrypt(
+    domain: &[u8],
+    trusted: &VerifyingKey<MlDsa65>,
+    recipient: &DecapsulationKey,
+    now: u64,
+    wire: &[u8],
+) -> Result<(Ticket, Vec<u8>)> {
+    let min = domain.len() + HEADER + KEM + 16 + SIG;
     ensure!(
-        (min..=min + MAX_BODY).contains(&wire.len()) && wire.starts_with(DOMAIN),
+        (min..=min + MAX_BODY).contains(&wire.len()) && wire.starts_with(domain),
         "invalid command framing"
     );
     let (signed, sig) = wire.split_at(wire.len() - SIG);
@@ -85,7 +127,7 @@ fn open(
     trusted
         .verify(signed, &sig)
         .map_err(|_| anyhow!("untrusted command"))?;
-    let fields = &signed[DOMAIN.len()..];
+    let fields = &signed[domain.len()..];
     let ticket = Ticket {
         id: fields[..16].try_into()?,
         issued: u64::from_be_bytes(fields[16..24].try_into()?),
@@ -95,7 +137,7 @@ fn open(
     let ct = Ciphertext::try_from(&fields[HEADER..HEADER + KEM])?;
     let key = recipient.decapsulate(&ct);
     let cipher = ChaCha20Poly1305::new_from_slice(&key).map_err(|_| anyhow!("invalid key"))?;
-    let (aad, msg) = signed.split_at(DOMAIN.len() + HEADER + KEM);
+    let (aad, msg) = signed.split_at(domain.len() + HEADER + KEM);
     let body = cipher
         .decrypt(&Nonce::default(), Payload { msg, aad })
         .map_err(|_| anyhow!("decryption failed"))?;
@@ -120,6 +162,23 @@ mod tests {
         };
         let data = b"mock task";
         let wire = seal(&sk, &ek, ticket, data).unwrap();
+        let reply = seal_result(&sk, &ek, ticket, b"ok").unwrap();
+        assert_eq!(open_result(&vk, &dk, ticket, 100, &reply).unwrap(), b"ok");
+        assert!(
+            open_result(
+                &vk,
+                &dk,
+                Ticket {
+                    id: [2; 16],
+                    ..ticket
+                },
+                100,
+                &reply
+            )
+            .is_err()
+        );
+        assert!(open(&vk, &dk, 100, &reply).is_err());
+        assert!(open_result(&vk, &dk, ticket, 100, &wire).is_err());
         assert_ne!(wire, seal(&sk, &ek, ticket, data).unwrap());
         assert_eq!(open(&vk, &dk, 100, &wire).unwrap(), (ticket, data.to_vec()));
         for time in [99, 160, u64::MAX] {

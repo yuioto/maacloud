@@ -29,7 +29,7 @@ impl Inbox {
         recipient: &DecapsulationKey,
         now: u64,
         wire: &[u8],
-    ) -> Result<Vec<u8>> {
+    ) -> Result<(crate::Ticket, Vec<u8>)> {
         let (ticket, body) = open(trusted, recipient, now, wire)?;
         let tx = self.0.transaction()?;
         let inserted = tx.execute(
@@ -38,6 +38,6 @@ impl Inbox {
         )?;
         ensure!(inserted == 1, "command already received");
         tx.commit()?;
-        Ok(body)
+        Ok((ticket, body))
     }
 }
