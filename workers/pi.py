@@ -134,7 +134,7 @@ def use_win32_vk(ctrl):
 
 def window_keymap(ctrl):
     """Convert both fixed pipeline keys and PI hotkeys at the input boundary."""
-    if not use_win32_vk(ctrl):
+    if not use_win32_vk(ctrl) and ctrl["type"] != "Win32":
         return None
     keys = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
     keys.extend(f"F{i}" for i in range(1, 13))

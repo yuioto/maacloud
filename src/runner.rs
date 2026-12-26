@@ -165,7 +165,7 @@ impl Runner {
             matches!(cfg["maa_backend"].as_str(), Some("adb" | "x11" | "rrwl")),
             "maa_backend must be adb, x11 or rrwl"
         );
-        if cfg["maa_backend"] == "x11" || cfg["video"] == "x11" {
+        if cfg["maa_backend"] == "x11" || cfg["backend"] == "x11" || cfg["video"] == "x11" {
             let spec = &cfg["x11"];
             ensure!(
                 spec["title"].as_str().is_some_and(|s| !s.trim().is_empty()),
@@ -416,10 +416,15 @@ impl Runner {
                     }
                 }
             }
+            let backend = if target == "maa" {
+                "maa_backend"
+            } else {
+                "backend"
+            };
+            if check_device && self.cfg[backend] == "x11" {
+                ensure!(self.cfg["x11"]["input"] == true, "Node has not authorized X11 input");
+            }
             let needs_adb = if target == "maa" {
-                if check_device && self.cfg["maa_backend"] == "x11" {
-                    ensure!(self.cfg["x11"]["input"] == true, "Node has not authorized X11 input");
-                }
                 self.cfg["maa_backend"] == "adb"
             } else {
                 self.catalog(Some(req))?["adb"] == true

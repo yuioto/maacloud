@@ -56,3 +56,8 @@ class HotkeyTests(unittest.TestCase):
                 self.assertTrue(native.click_key(27))
                 self.assertEqual(events, [("key", 27, True), ("key", 27, False)])
                 events.clear()
+
+    def test_win32_controller_mapped_to_local_desktop(self):
+        ctrl = {"type": "Win32"}
+        vk = hotkey(ctrl, ["{K.primary}"], "E")[0]
+        self.assertEqual(window_keymap(ctrl)[vk], 18)

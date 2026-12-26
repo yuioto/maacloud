@@ -15,7 +15,11 @@ root = Path(cfg["project"])
 pi = manifest(root)
 ctrl = cfg["controller"]
 res = cfg.get("resource", pi["resource"][0]["name"])
-needs_adb = cfg.get("backend") != "rrwl" and named(pi["controller"], ctrl)["type"] == "Adb"
+controller_type = named(pi["controller"], ctrl)["type"]
+needs_adb = cfg.get("backend") != "rrwl" and controller_type == "Adb"
+if cfg.get("backend") == "x11" and controller_type not in ("Custom", "WlRoots", "Linux", "Win32"):
+    print(json.dumps({"error": "X11 requires a desktop controller"}))
+    sys.exit()
 
 # Validate persisted and immediate jobs against the installed manifest. This
 # path must not load native libraries, launch agents or contact a device.

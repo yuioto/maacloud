@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         task_plan,
         window_keymap,
     )
+    from workers.x11 import X11Window
 
 import json
 import subprocess
@@ -120,9 +121,16 @@ def framework(cfg, job):
         print("resources ready")
         return
     selected, plan = task_plan(pi, controller, resource, job)
-    use_rrwl = cfg.get("backend") == "rrwl" or ctrl["type"] == "RRWL"
-    if use_rrwl:
-        wait_ready(cfg, "rrwl")
+    backend = cfg.get("backend")
+    if backend == "x11":
+        if cfg["x11"].get("input") is not True:
+            raise PermissionError("X11 input disabled by local policy")
+        if ctrl["type"] not in ("Custom", "WlRoots", "Linux", "Win32"):
+            raise ValueError("X11 needs a desktop controller")
+    elif ctrl["type"] == "RRWL":
+        backend = "rrwl"
+    if backend in ("rrwl", "x11"):
+        wait_ready(cfg, backend)
     elif ctrl["type"] == "Adb":
         wait_ready(cfg, "adb")
     selection = job.get("pretask", {})
@@ -132,8 +140,8 @@ def framework(cfg, job):
         }
     prepare(root, pi, cfg, controller, resource, selection)
     display = None
-    if use_rrwl:
-        display = Display(cfg)
+    if backend in ("rrwl", "x11"):
+        display = X11Window(cfg) if backend == "x11" else Display(cfg)
         device = window_controller(display, window_keymap(ctrl))
     elif ctrl["type"] == "Adb":
         from maa.controller import AdbController
@@ -158,11 +166,11 @@ def framework(cfg, job):
         )
     else:
         raise ValueError("no installed adapter for " + ctrl["type"])
-    if not device.post_connection().wait().succeeded:
-        raise RuntimeError("controller connection failed")
-    tasker = Tasker()
     clients, children = [], []
     try:
+        if not device.post_connection().wait().succeeded:
+            raise RuntimeError("controller connection failed")
+        tasker = Tasker()
         agents = pi.get("agent", [])
         if agents and not cfg.get("trust_agents"):
             raise PermissionError("local trust_agents required for project subprocesses")
