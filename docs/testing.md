@@ -1,0 +1,50 @@
+# Verification
+
+Run these tests from the MaaCloud repository root. The tests generate credentials in temporary directories. Network tests require permission to create local TCP and Unix sockets.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+python3 -m unittest discover -s tests
+node --check web/app.js
+cargo build --release --locked
+export MAACLOUD=target/release/maacloud
+python3 tests/standalone.py
+python3 tests/network.py
+```
+
+- standalone clears PATH for the service process, starts the embedded coordinator, console, and execution node, and runs a mock task through the local authorization API.
+- network starts separate processes, checks status, stops tasks, reads encrypted receipts, and verifies that the control plane's SQLite database contains none of the test plaintext.
+- Rust tests cover signatures, tampering, incorrect recipients, expiration, reply binding, replay, isolation between nodes, database restarts, and offline scheduling.
+
+## Real Wayland and browser tests
+
+First build [rrwl](https://github.com/yuioto/rrwl) in release mode in a sibling directory, or set RRWL_BIN. Install Zenity, Chrome, and the Python test environment. Browser tests use a temporary profile and leave personal browsing data untouched.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt playwright
+export CHROME=/usr/bin/google-chrome-stable
+.venv/bin/python tests/engines.py
+.venv/bin/python tests/browser.py
+```
+
+The engine test runs the test project's DirectHit and Click through MaaFramework in an isolated window. The browser test also checks browser forms, logs, WebRTC video, held keys and their release on disconnect, and the layout at 390 pixels wide.
+
+## External projects
+
+Run these tests only on trusted local projects. See [Runtime environment](engines.md) for details.
+
+```sh
+# Only load and check the two configured engines, without starting a game
+MAACLOUD=target/release/maacloud python3 tests/installed.py state/agent/local/local.json
+
+# Optional. Test both MaaEnd Linux v2.23.0 extensions with matching Python bindings
+export MAA_ROOT=/opt/maa
+export MAAEND_ROOT=/opt/MaaEnd
+export MAAFW_BINARY_PATH="$MAAEND_ROOT/maafw"
+MAAEND_AGENT_TEST=1 /opt/fw512/bin/python tests/engines.py
+```
+
+The test loads MaaEnd resources into a temporary project directory, copies the extensions, and adds a test click without running a game workflow. During testing, the v5.13.0-beta.1 extensions reported that SaveDraw, SaveOnError, and DrawQuality were unsupported. This did not affect the connection or test click. This test does not cover recognition accuracy in real games, individual stage tasks, taking control of Windows applications, NAT traversal over the public internet, or multi-user deployments.
