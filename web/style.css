@@ -42,7 +42,9 @@ video:focus{outline:3px solid #3dd9b1;outline-offset:-3px}
 .row{border-top:1px solid #e5ebec;padding:10px 0;flex-wrap:wrap;font-size:14px}
 .row strong{margin-right:auto}
 .row button{padding:4px 10px}
-#runs,#plans{margin-top:14px;color:#4c6770;max-height:340px;overflow:auto}
+#runs,#plans,#incidents{margin-top:14px;color:#4c6770;max-height:340px;overflow:auto}
+#incidentBox{border-left:4px solid #d08a21}
+#incidentBox small{letter-spacing:normal}
 #alert{background:#fff1d8;color:#72430b;padding:12px;border-radius:8px;overflow-wrap:anywhere}
 footer{text-align:center;padding:12px 0 32px}
 @media(max-width:760px){.cols{display:block}nav small{display:none}nav label{margin-left:0}article{padding:16px}nav b{flex:1}h1{font-size:24px}.row{gap:7px}}

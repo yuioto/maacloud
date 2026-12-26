@@ -209,7 +209,12 @@ fn browser() -> Result<()> {
     switch_nodes(&mut page)?;
     forms::classic(&mut page)?;
     forms::project(&mut page, &phone.join("commands"))?;
+    page.eval("call({action:'start',engine:'mock',seconds:20,timeout:1})")?;
+    page.wait("refresh().then(()=>!$('incidentBox').hidden && $('incidents').innerText.includes('Timed out'))")?;
     page.viewport(390, 844)?;
     ensure!(page.eval("document.body.scrollWidth <= innerWidth")? == true);
+    page.click("#incidents .row button:last-child")?;
+    page.wait("$('incidentBox').hidden")?;
+    assert_eq!(status(&mut page)?["runs"][0]["state"], "timed_out");
     Ok(())
 }

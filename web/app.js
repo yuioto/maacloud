@@ -65,6 +65,27 @@ function logButton(id, text='Log') {
     $('logs').scrollIntoView({behavior:'smooth'});
   });
 }
+function showIncidents(data) {
+  const open = (data.incidents || []).filter(i => !i.reviewed);
+  $('incidentBox').hidden = !open.length;
+  $('incidents').replaceChildren();
+  $('delegates').textContent = data.delegates?.includes('responder') ? 'Responder authorized' : 'Manual review';
+  const kinds = {...states,missed:'Missed',interrupted:'Interrupted',start_failed:'Failed to start'};
+  const decisions = {review:'Flagged for review',pause:'Schedule paused',managed:'Schedule edited by owner'};
+  for (const item of open) {
+    const outcome = item.decision === 'probe' ?
+      'Device check · ' + (states[item.probe_state] || 'Result unavailable') : decisions[item.decision] || '';
+    const actions = [];
+    if (item.engine !== 'schedule') actions.push(logButton(item.id));
+    if (item.probe) actions.push(logButton(item.probe,'Check log'));
+    actions.push(button('Mark reviewed',async () => {
+      await call({action:'acknowledge',id:item.id});
+      await refresh();
+    }));
+    row($('incidents'),element('strong',item.engine+' · '+(kinds[item.kind] || item.kind)),
+      element('span',when(item.raised)),element('span',outcome),...actions);
+  }
+}
 async function refresh() {
   if (!selected) return;
   if (refreshing) { refreshAgain = true; return; }
@@ -81,6 +102,7 @@ async function refresh() {
     const observed = session;
     const data = await call({action:'status'});
     capabilities=data;
+    showIncidents(data);
     // An old status response cannot retire a newly established session.
     if (observed && observed===session && 'session_id' in data && data.session_id!==observed)
       clearPeer();
@@ -95,7 +117,7 @@ async function refresh() {
       if (r.state === 'running') operations.push(button('Stop', async () => {
         await call({action:'stop',id:r.id}); await refresh();
       }));
-      row($('runs'), element('strong', r.label||r.engine), element('span',when(r.started)),
+      row($('runs'), element('strong', (r.assistant ? 'Assistant · ' : '')+(r.label||r.engine)), element('span',when(r.started)),
         element('span',states[r.state]+' '+elapsed(r)), ...operations);
     }
     $('plansBox').hidden = !data.plans.length;
@@ -333,6 +355,7 @@ async function selectNode() {
   $('interval').value=0;
   $('count').value=$('grace').value=1;
   $('logs').hidden = $('plansBox').hidden = true;
+  showIncidents({});
   $('log').textContent = $('runs').textContent = '';
   $('online').textContent = 'Connecting';
   $('online').classList.remove('ok');

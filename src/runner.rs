@@ -489,15 +489,18 @@ impl Runner {
                 Ok(json!({"idle":true}))
             }
             "status" => {
-                let mut q = self
-                    .db
-                    .prepare("SELECT id,engine,state,started,ended,label FROM runs ORDER BY rowid DESC LIMIT 30")?;
+                let mut q = self.db.prepare(
+                    "SELECT id,engine,state,r.started,ended,label,a.run IS NOT NULL
+                              FROM runs r LEFT JOIN assistant_starts a ON a.run=r.id
+                              ORDER BY r.rowid DESC LIMIT 30",
+                )?;
                 let rows = q
                     .query_map([], |r| {
                         Ok(json!({
                             "id":r.get::<_,String>(0)?,
                             "engine":r.get::<_,String>(1)?,
                             "label":r.get::<_,Option<String>>(5)?,
+                            "assistant":r.get::<_,bool>(6)?,
                             "state":r.get::<_,String>(2)?,
                             "started":r.get::<_,i64>(3)?,
                             "ended":r.get::<_,Option<i64>>(4)?

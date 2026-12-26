@@ -10,6 +10,11 @@
 <section class="title"><div><small>WORKSPACE</small><h1>Node console</h1></div>
 <button id="refresh">Refresh ↻</button></section>
 <p id="alert" role="status" hidden></p>
+<article id="incidentBox" hidden>
+<div class="bar"><h2>Needs review</h2><span id="delegates"></span></div>
+<div id="incidents"></div>
+<small>Reviewing a failure leaves tasks and schedules unchanged.</small>
+</article>
 <div class="cols">
 <article><h2>New task</h2>
 <label>Engine<select id="engine">

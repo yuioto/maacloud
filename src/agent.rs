@@ -110,6 +110,12 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
         let action = serde_json::from_slice::<Value>(&input)
             .map_err(Into::into)
             .and_then(|req| match role {
+                "client" if req["action"] == "status" => {
+                    let mut status = runner.execute(&req)?;
+                    status["delegates"] =
+                        json!(delegates.iter().map(|(role, _)| role).collect::<Vec<_>>());
+                    Ok(status)
+                }
                 "client" => runner.execute(&req),
                 _ => runner.delegated(role, &req),
             });
