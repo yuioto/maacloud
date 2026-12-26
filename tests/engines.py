@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess as sp
 import sys
 import tempfile
@@ -17,13 +18,47 @@ script = "\n".join(
 
 
 def worker(cwd, cfg, job):
-    sp.run(
+    result = sp.run(
         [sys.executable, "-I", "-u", "-c", script],
         cwd=cwd,
         input=json.dumps({"local": cfg, "job": job}).encode(),
         timeout=45,
-        check=True,
     )
+    assert result.returncode == 0, f"engine exited with status {result.returncode}"
+
+
+def interrupted_input(directory, cfg):
+    # The session owner disappears without a finally block. The compositor
+    # must release both the modifier and the pointer grab.
+    hold = (
+        (root / "workers/display.py").read_text()
+        + """
+import sys
+display = Display(json.load(sys.stdin))
+display.motion(15, 15)
+display.press("button", 272, True)
+display.press("key", 42, True)
+os.kill(os.getpid(), 9)
+"""
+    )
+    result = sp.run(
+        [sys.executable, "-I", "-c", hold],
+        cwd=directory,
+        input=json.dumps(cfg).encode(),
+        timeout=10,
+    )
+    assert result.returncode == -signal.SIGKILL
+    sys.path.insert(0, str(root))
+    from workers.display import Display
+
+    owner = Display(cfg)
+    try:
+        owner.motion(15, 15)
+        owner.press("key", 42, True)
+        owner.press("button", 272, True)
+    finally:
+        owner.close()
+    print("abrupt input disconnect passed")
 
 
 def test_windows(directory):
@@ -55,6 +90,7 @@ def test_windows(directory):
             "socket": str(Path(directory) / "rrwl-check/control.sock"),
         }
         worker(directory, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
+        interrupted_input(directory, cfg)
         if "MAAEND_AGENT_TEST" in os.environ:
             # Keep the original installation untouched. Only the synthetic click
             # runs, with real project resources and custom agent connections.
