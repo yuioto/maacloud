@@ -25,3 +25,4 @@ regex = "1"
 libloading = "0.9"
 image = { version = "0.25", default-features = false, features = ["png"] }
 x11rb = { version = "0.13", features = ["composite"] }
+maa-framework = { version = "2.0.0", features = ["dynamic"] }
