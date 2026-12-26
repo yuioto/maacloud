@@ -35,7 +35,7 @@ def manifest(root):
         for child in part.get("import", []):
             load(child)
         pi["pretask"].extend(many(part.get("pretask", [])))
-        for key in ("task", "preset", "group"):
+        for key in ("task", "preset", "group", "setting", "global_option"):
             pi.setdefault(key, []).extend(part.get(key, []))
         pi.setdefault("option", {}).update(part.get("option", {}))
 
@@ -66,6 +66,30 @@ def merge(dst, src):
             dst[key] = value
 
 
+def keycode(key, backend):
+    key = key.strip().upper()
+    if backend == "Adb":
+        table = {c: i+29 for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+        table.update({str(i): 7+i for i in range(10)})
+        table.update(CTRL=113, SHIFT=59, ALT=57, SPACE=62, ENTER=66, ESC=111)
+        f1 = 131
+    elif backend in ("WlRoots", "Linux", "RRWL", "Custom"):
+        table = {c: i+b for row, b in (("QWERTYUIOP", 16), ("ASDFGHJKL", 30),
+                 ("ZXCVBNM", 44), ("1234567890", 2)) for i, c in enumerate(row)}
+        table.update(CTRL=29, SHIFT=42, ALT=56, SPACE=57, ENTER=28, ESC=1)
+        if key in ("F11", "F12"):
+            return 87 if key == "F11" else 88
+        f1 = 59
+    else:
+        table = {c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"}
+        table.update(CTRL=17, SHIFT=16, ALT=18, SPACE=32, ENTER=13, ESC=27)
+        f1 = 112
+    table.update({f"F{i+1}": f1+i for i in range(12)})
+    if key not in table:
+        raise ValueError("unsupported shortcut " + key)
+    return table[key]
+
+
 def interpolate(obj, fields):
     if isinstance(obj, dict):
         return {k: interpolate(v, fields) for k, v in obj.items()}
@@ -73,6 +97,9 @@ def interpolate(obj, fields):
         return [interpolate(v, fields) for v in obj]
     if not isinstance(obj, str):
         return obj
+    short = re.fullmatch(r"\{([^{}]+)\}\.(primary|modifiers\[\d+\])", obj)
+    if short:
+        return fields[f"{short[1]}.{short[2]}"]
     if obj.startswith("{") and obj.endswith("}") and obj[1:-1] in fields:
         return fields[obj[1:-1]]
     return re.sub(r"\{([^{}]+)\}", lambda m: str(fields.get(m[1], m[0])), obj)
@@ -105,9 +132,10 @@ def resolve(pi, controller, resource, item, global_values=None):
                 if spec.get("verify") and not re.fullmatch(spec["verify"], text):
                     raise ValueError(f"invalid input {name}")
                 if kind == "hotkey":
-                    if len(text) != 1 or not text.isascii():
-                        raise ValueError("only single ASCII key bindings supported")
-                    fields[name + ".primary"] = ord(text.upper())
+                    codes = [keycode(k, ctrl["type"]) for k in text.split("+")]
+                    fields[name] = fields[name+".primary"] = codes[-1]
+                    for i, code in enumerate(codes[:-1]):
+                        fields[f"{name}.modifiers[{i}]"] = code
                 else:
                     cast = {"int": int, "float": float, "bool": lambda x: json.loads(x.lower()),
                             "string": str}[spec.get("pipeline_type", "string")]
