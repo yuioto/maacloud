@@ -32,7 +32,21 @@ impl Worker {
                 id,
             });
         }
-        let mut command = Command::new(cfg["python"].as_str().unwrap_or("python3"));
+        let interpreter = if job["action"] == "offer" {
+            "media_python"
+        } else {
+            "worker_python"
+        };
+        let mut command = Command::new(
+            cfg[interpreter]
+                .as_str()
+                .or_else(|| cfg["python"].as_str())
+                .unwrap_or("python3"),
+        );
+        if let Some(path) = cfg["framework_dir"].as_str() {
+            command.env("MAAFW_BINARY_PATH", path);
+        }
+
         command
             .args(["-I", "-u", "-c", script])
             .current_dir(dir)
