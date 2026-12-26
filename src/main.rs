@@ -5,7 +5,8 @@ use maacloud::{
     identity::provision,
 };
 use std::path::Path;
-const HELP: &str = "maacloud provision ROOT NODE
+const HELP: &str = "maacloud standalone [ROOT [UI_PORT]]
+maacloud provision ROOT NODE
 maacloud serve RELAY_DIR [BIND]
 maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
@@ -16,6 +17,9 @@ fn main() -> Result<()> {
     let a = args.iter().map(String::as_str).collect::<Vec<_>>();
     match a.as_slice() {
         [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
+        ["standalone"] => maacloud::http::standalone(Path::new("state"), 8787)?,
+        ["standalone", root] => maacloud::http::standalone(Path::new(root), 8787)?,
+        ["standalone", root, port] => maacloud::http::standalone(Path::new(root), port.parse()?)?,
         ["provision", root, name] => provision(Path::new(root), name)?,
         ["serve", root] => serve(Path::new(root), "127.0.0.1:8080")?,
         ["serve", root, bind] => serve(Path::new(root), bind)?,

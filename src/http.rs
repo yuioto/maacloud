@@ -19,7 +19,14 @@ pub fn listen(
     addr: &str,
     handler: impl Fn(&mut Request) -> Result<(&'static str, Vec<u8>)> + Send + Sync + 'static,
 ) -> Result<()> {
-    let server = Arc::new(Server::http(addr).map_err(|e| anyhow!("{e}"))?);
+    let server = Server::http(addr).map_err(|e| anyhow!("{e}"))?;
+    run_server(server, handler)
+}
+fn run_server(
+    server: Server,
+    handler: impl Fn(&mut Request) -> Result<(&'static str, Vec<u8>)> + Send + Sync + 'static,
+) -> Result<()> {
+    let server = Arc::new(server);
     eprintln!("Listening on {}", server.server_addr());
     let handler = Arc::new(handler);
     std::thread::scope(|scope| {
@@ -70,9 +77,12 @@ pub fn body(r: &mut Request) -> Result<Vec<u8>> {
     Ok(data)
 }
 pub fn serve(root: &Path, addr: &str) -> Result<()> {
+    run_relay(root, Server::http(addr).map_err(|e| anyhow!("{e}"))?)
+}
+fn run_relay(root: &Path, server: Server) -> Result<()> {
     let root = root.canonicalize()?;
     let queue = Mutex::new(Queue::load(&root.join("relay.sqlite"))?);
-    listen(addr, move |r| {
+    run_server(server, move |r| {
         if r.url() == "/health" {
             return Ok(("text/plain", b"ok".to_vec()));
         }
@@ -166,4 +176,25 @@ impl Link {
         }
         anyhow::bail!("no verified reply; execution state unknown")
     }
+}
+
+/// Reserve the relay port before starting either local endpoint.
+pub fn standalone(dir: &Path, port: u16) -> Result<()> {
+    if !dir.join("agent/local.secret.json").exists() {
+        crate::identity::provision(dir, "local")?;
+    }
+    let server = Server::http("127.0.0.1:0").map_err(|e| anyhow!("{e}"))?;
+    let base = format!("http://{}", server.server_addr());
+    let relay = dir.join("relay");
+    let client = dir.join("client");
+    let url = base.clone();
+    let background = |name: &str, result: Result<()>| {
+        if let Err(e) = result {
+            eprintln!("{name}: {e}");
+            std::process::exit(1);
+        }
+    };
+    std::thread::spawn(move || background("relay", run_relay(&relay, server)));
+    std::thread::spawn(move || background("ui", crate::ui::start(&url, &client, port)));
+    crate::agent::run(&base, &dir.join("agent/local.secret.json"))
 }
