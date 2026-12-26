@@ -128,6 +128,20 @@ def test(root):
             page.get_by_label("Runs", exact=True).fill("2")
             fight = json.loads(page.input_value("#params"))["tasks"][0]
             assert fight["params"] == {"stage": "CE-5", "times": 2, "medicine": 0, "stone": 0}
+            page.fill("#timeout", "120")
+            page.fill("#recipeName", "日常测试")
+            page.click("#saveRecipe")
+            page.wait_for_selector("#recipes")
+            page.select_option("#choices > select", "Award")
+            page.click("#appendRecipe")
+            wait("JSON.parse(document.querySelector('#params').value).tasks.length===2")
+            steps = json.loads(page.input_value("#params"))["tasks"]
+            assert [item["type"] for item in steps] == ["Award", "Fight"]
+            page.fill("#timeout", "60")
+            page.click("#loadRecipe")
+            wait("document.querySelector('#timeout').value==='120'")
+            assert json.loads(page.input_value("#params")) == {"tasks": [fight]}
+            assert not page.locator("#runs .row").count()
             page.click("summary")
             page.click("#daily")
             page.fill("#first", time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 1800)))
@@ -135,6 +149,11 @@ def test(root):
             page.wait_for_selector("#plans .row")
             assert "maa · Fight" in page.locator("#plans").inner_text()
             assert "30 left" in page.locator("#plans").inner_text()
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.click("#deleteRecipe")
+            page.wait_for_selector("#recipeList", state="hidden")
+            assert "maa · Fight" in page.locator("#plans").inner_text()
+            print("save, append, reload and delete recipe passed")
             page.click('#plans button:text("Pause")')
             page.wait_for_selector('#plans button:text("Resume")')
             page.click('#plans button:text("Resume")')
