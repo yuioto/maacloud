@@ -33,6 +33,10 @@ def check(install, case):
         with Image.open(next(templates.rglob("InfrastOperConflictConfirm.png"))) as tile:
             screen.paste(tile, (1255 - tile.width, 701 - tile.height))
         expected, task, params = "staffing conflict", "Infrast", {"mode": 0, "facility": ["Mfg"]}
+    elif case == "proxy":
+        with Image.open(templates / "Battle/BattleFlag/PrtsErrorConfirm.png") as tile:
+            screen.paste(tile, (125, 170))
+        expected, task, params = "Auto-Deploy error", "Fight", {"stage": "", "times": 1}
     else:
         expected, task, params = "Battle failed", "Fight", {"stage": "", "times": 2}
 
@@ -74,7 +78,7 @@ def check(install, case):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         install = str(Path(os.environ["MAA_ROOT"]).resolve())
-        for case in ("scale", "covered", "conflict", "defeat"):
+        for case in ("scale", "covered", "conflict", "defeat", "proxy"):
             with tempfile.TemporaryDirectory() as cwd:
                 subprocess.run(
                     [sys.executable, "-I", "-B", str(Path(__file__).resolve()), install, case],
