@@ -286,6 +286,16 @@ class PcRules(unittest.TestCase):
         self.assertEqual(rules["FightMissionFailed"]["action"], "DoNothing")
         self.assertEqual(rules["FightMissionFailed"]["next"], ["Stop"])
 
+    def test_repeat_requires_a_positive_marker_and_never_toggles_after_settlement(self):
+        rules = _pc_fight_rules()
+        self.assertEqual(
+            rules["PreStartCheck"]["next"],
+            ["SR-TarotClose", "UsePrts-AnnihilationSuccess", "CloudChecked", "CloudRepeatStop"],
+        )
+        self.assertEqual(rules["SR-TarotClose"]["next"], ["PreStartCheck"])
+        self.assertEqual(rules["CloudRepeatStop"]["action"], "Stop")
+        self.assertEqual(rules["PrtsErrorConfirm"]["next"], ["Stop"])
+
     def test_confirm_button_alone_is_insufficient(self):
         rules = _pc_fight_rules()
         card = rules["AnnihilationConfirm"]
@@ -350,6 +360,22 @@ class ClassicResult(unittest.TestCase):
             self.assertEqual(
                 self.run_daily(defeat=defeat), [b"StartUp", "start", b"Fight", "start"]
             )
+
+    def test_loss_of_proxy_after_settlement_only_succeeds_at_verified_limit(self):
+        def step(state, task, code=20001, **fields):
+            details = dict(task=task, **fields)
+            event = dict(taskchain="Fight", subtask="ProcessTask", details=details)
+            return _maa_event(code, json.dumps(event), pc_fight=state)
+
+        for count, limit in ((1, 2), (0, 0), (True, 1), (1, "1"), (None, None)):
+            state = {}
+            step(state, "StartButton1", 20002, exec_times=count, max_times=limit)
+            self.assertIn("Auto-Deploy indicator was not confirmed", step(state, "CloudRepeatStop"))
+        state = {}
+        step(state, "StartButton1", 20002, exec_times=1, max_times=1)
+        self.assertIsNone(step(state, "CloudRepeatStop"))
+        self.assertIn("Auto-Deploy error", step(state, "PrtsErrorConfirm"))
+        self.assertIsNone(step(None, "PrtsErrorConfirm"))
 
     def test_stop_running_core_on_defeat_before_it_can_retry(self):
         self.assertEqual(

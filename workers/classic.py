@@ -37,7 +37,7 @@ _MAA_STEPS = {
 }
 
 
-def _maa_event(code, raw, pending_rooms=None):
+def _maa_event(code, raw, pending_rooms=None, pc_fight=None):
     """Log bounded summaries and return any observed in-game failure."""
     if code in (0, 1, 3) or code in _MAA_STATES:
         print("MaaCore event", code)
@@ -80,6 +80,16 @@ def _maa_event(code, raw, pending_rooms=None):
             if task in ("FightMissionFailed", "FightMissionFailedAndStop"):
                 print("MaaCore Fight Battle failed")
                 return "Battle failed. Check Auto-Deploy and the battle log"
+            if pc_fight is not None:
+                if code == 20002 and task == "StartButton1":
+                    count, limit = data.get("exec_times"), data.get("max_times")
+                    pc_fight["at_limit"] = (
+                        type(count) is int and type(limit) is int and count == limit > 0
+                    )
+                if task == "PrtsErrorConfirm":
+                    return "Auto-Deploy error. Check the battle status"
+                if task == "CloudRepeatStop" and not pc_fight.get("at_limit"):
+                    return "Auto-Deploy indicator was not confirmed after battle. Further battles stopped"
         if code != 20002:
             return
         if sub == "ProcessTask" and isinstance(task, str):
@@ -141,6 +151,7 @@ def classic(cfg, job):
 def _pc_fight_rules():
     # Desktop text can miss the Android templates even at 100% UI scale.
     # Never fall through from an unmatched checkbox to StartButton1.
+    stop = {"action": "DoNothing", "postDelay": 1500, "next": ["Stop"], "onErrorNext": []}
     return {
         "FightBegin": {
             "next": [
@@ -151,13 +162,21 @@ def _pc_fight_rules():
                 "Fight@PRTS#next",
             ]
         },
-        # Leave the defeat visible until the supervisor stops the native loop.
-        "FightMissionFailed": {
-            "action": "DoNothing",
-            "postDelay": 1500,
-            "next": ["Stop"],
-            "onErrorNext": [],
+        # Settlement takes a separate path back to the stage. Don't toggle
+        # anything here, since the engine may already have reached its cap.
+        "PreStartCheck": {
+            "next": [
+                "SR-TarotClose",
+                "UsePrts-AnnihilationSuccess",
+                "CloudChecked",
+                "CloudRepeatStop",
+            ]
         },
+        "SR-TarotClose": {"next": ["PreStartCheck"]},
+        "CloudRepeatStop": {"algorithm": "JustReturn", "action": "Stop"},
+        # Leave failures visible until the supervisor stops the native loop.
+        "FightMissionFailed": stop,
+        "PrtsErrorConfirm": stop.copy(),
         "CloudChecked": {
             "template": "UsePrtsSuccess.png",
             "roi": [985, 523, 159, 165],
@@ -372,11 +391,12 @@ def _classic(cfg, job, stack):
     failures = []
     completed = threading.Event()
     pending_rooms = None
+    pc_fight = None
     halt = threading.Event()
 
     @callback
     def event(code, details, _):
-        reason = _maa_event(code, details, pending_rooms)
+        reason = _maa_event(code, details, pending_rooms, pc_fight)
         if reason and not halt.is_set():
             failures.append(reason)
             halt.set()
@@ -398,6 +418,8 @@ def _classic(cfg, job, stack):
     if rules := _pc_rules(cfg, job, version):
         if "InfrastDormDoubleConfirmButton" in rules:
             pending_rooms = set()
+        if "FightBegin" in rules:
+            pc_fight = {}
         scratch = tempfile.TemporaryDirectory(dir=os.environ.get("MAACLOUD_PC_TMP"))
         overlay = Path(stack.enter_context(scratch))
         (overlay / "resource").mkdir()
@@ -484,6 +506,8 @@ def _classic(cfg, job, stack):
         # result before handing over the next step, including a second battle.
         for t in tasks:
             completed.clear()
+            if pc_fight is not None:
+                pc_fight.clear()
             params = json.dumps(t.get("params", {})).encode()
             if not append(instance, t["type"].encode(), params):
                 raise ValueError("MaaCore rejected task")
