@@ -168,6 +168,8 @@ def framework(cfg, job):
         raise ValueError("no installed adapter for " + ctrl["type"])
     clients, children = [], []
     try:
+        if backend == "rrwl":
+            display.guard_input()
         if not device.post_connection().wait().succeeded:
             raise RuntimeError("controller connection failed")
         tasker = Tasker()

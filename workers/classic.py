@@ -140,6 +140,8 @@ def _classic(cfg, job, stack):
             stack.callback(source.close)
             if backend == "x11" and not inspect and not source.input:
                 raise PermissionError("X11 input disabled by local policy")
+            if backend == "rrwl" and not inspect:
+                source.guard_input()
             bridge = PlayTools(MaaViewport(source, allow_input=not inspect))
             address = stack.enter_context(bridge)
             mode = "MacPlayTools"

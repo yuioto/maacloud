@@ -54,6 +54,17 @@ os.kill(os.getpid(), 9)
     owner = Display(cfg)
     try:
         owner.motion(15, 15)
+        observer = Display(cfg)
+        try:
+            assert observer.mapped()  # Viewing does not claim the input guard.
+            try:
+                observer.guard_input()
+            except RuntimeError as error:
+                assert "window input is busy" in str(error)
+            else:
+                raise AssertionError("two controllers acquired the same window")
+        finally:
+            observer.close()
         owner.press("key", 42, True)
         owner.press("button", 272, True)
     finally:

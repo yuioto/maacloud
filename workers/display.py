@@ -87,6 +87,8 @@ class Display:
             if n > 4096 * 4096 * 4:
                 raise ValueError("oversized response")
             payload = stream.read(n)
+            if status and req["op"] == "guard" and payload == b"window already guarded":
+                raise RuntimeError("rrwl window input is busy. End other control sessions first")
             if len(payload) != n or status:
                 raise RuntimeError("rrwl request failed")
             return payload
