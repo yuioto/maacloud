@@ -100,3 +100,56 @@ pub fn open(
         .map_err(|_| anyhow!("decryption failed"))?;
     Ok((ticket, body))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ml_dsa::{Generate, Keypair};
+    use ml_kem::{MlKem768, kem::Kem};
+
+    #[test]
+    fn authenticated_roundtrip() {
+        let sk = SigningKey::<MlDsa65>::generate();
+        let vk = sk.verifying_key();
+        let (dk, ek) = MlKem768::generate_keypair();
+        let ticket = Ticket {
+            id: [1; 16],
+            issued: 100,
+            expires: 160,
+        };
+        let data = b"mock task";
+        let wire = seal(&sk, &ek, ticket, data).unwrap();
+        assert_ne!(wire, seal(&sk, &ek, ticket, data).unwrap());
+        assert_eq!(open(&vk, &dk, 100, &wire).unwrap(), (ticket, data.to_vec()));
+        for time in [99, 160, u64::MAX] {
+            assert!(open(&vk, &dk, time, &wire).is_err());
+        }
+        let other = SigningKey::<MlDsa65>::generate();
+        assert!(open(&other.verifying_key(), &dk, 120, &wire).is_err());
+        assert!(open(&vk, &MlKem768::generate_keypair().0, 120, &wire).is_err());
+        for offset in [
+            0,
+            DOMAIN.len(),
+            DOMAIN.len() + HEADER,
+            wire.len() - SIG - 1,
+            wire.len() - 1,
+        ] {
+            let mut corrupted = wire.clone();
+            corrupted[offset] ^= 1;
+            assert!(open(&vk, &dk, 120, &corrupted).is_err());
+        }
+        assert!(open(&vk, &dk, 120, &[]).is_err());
+        assert!(
+            seal(
+                &sk,
+                &ek,
+                Ticket {
+                    expires: 161,
+                    ..ticket
+                },
+                data
+            )
+            .is_err()
+        );
+    }
+}
