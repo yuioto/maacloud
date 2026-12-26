@@ -216,12 +216,52 @@ def _pc_production_filter():
     return rules
 
 
-def _pc_rules(cfg, job, version):
-    if (
-        cfg.get("maa_backend") not in ("rrwl", "x11")
-        or cfg.get("maa_pc_guard", version == "v6.17.5") is not True
-        or job["engine"] != "maa"
+def _pc_enabled(cfg, version):
+    return (
+        cfg.get("maa_backend") in ("rrwl", "x11")
+        and cfg.get("maa_pc_guard", version == "v6.17.5") is True
+    )
+
+
+def _pc_home_scale(frame, resources):
+    """Recognize the two tested PC layouts. Abstain on unrelated screens."""
+    import numpy as np
+    from PIL import Image
+
+    def reduced(image, scale=1.0):
+        size = tuple(round(length * scale / 3) for length in image.size)
+        return np.asarray(
+            image.convert("L").resize(size, Image.Resampling.BILINEAR), dtype=np.int16
+        )
+
+    def distance(region, label):
+        windows = np.lib.stride_tricks.sliding_window_view(region, label.shape)
+        return np.abs(windows - label).mean(axis=(-1, -2)).min()
+
+    home = Image.fromarray(frame)
+    votes = []
+    for name, size, box in (
+        ("Terminal", (138, 80), (836, 78, 1130, 276)),
+        ("Task", (90, 85), (646, 458, 978, 682)),
+        ("EnterInfrast", (85, 75), (851, 476, 1169, 701)),
     ):
+        path = resources / "resource/template/UiTheme/Default" / f"{name}.png"
+        if not path.is_file():
+            continue
+        with Image.open(path) as label:
+            if label.size != size:
+                continue
+            region = reduced(home.crop(box))
+            small = distance(region, reduced(label, 0.91))
+            normal = distance(region, reduced(label))
+        if min(small, normal) < 25 and abs(small - normal) > 6:
+            votes.append(90 if small < normal else 100)
+    if len(votes) >= 2 and len(set(votes)) == 1:
+        return votes[0]
+
+
+def _pc_rules(cfg, job, version):
+    if job["engine"] != "maa" or not _pc_enabled(cfg, version):
         return {}
     tasks = {t["type"] for t in job["tasks"]}
     rules = _pc_fight_rules() if "Fight" in tasks else {}
@@ -378,7 +418,17 @@ def _classic(cfg, job, stack):
                 raise PermissionError("X11 input disabled by local policy")
             if backend == "rrwl" and not inspect:
                 source.guard_input()
-            bridge = PlayTools(MaaViewport(source, allow_input=not inspect))
+            view = MaaViewport(source, allow_input=not inspect)
+            if _pc_enabled(cfg, version) and (inspect or any(t["type"] != "Custom" for t in tasks)):
+                scale = _pc_home_scale(view.capture(), resources)
+                if scale == 90:
+                    tip = "Home screen UI scale appears to be 90%. Set UI scale to 100% in Settings > Game"
+                    if not inspect:
+                        raise RuntimeError(tip)
+                    print("MaaCore", tip)
+                elif scale == 100:
+                    print("MaaCore detected 100% UI scale on the home screen")
+            bridge = PlayTools(view)
             address = stack.enter_context(bridge)
             mode = "MacPlayTools"
             args = b"", address.encode(), b"MacBGR"
