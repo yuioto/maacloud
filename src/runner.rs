@@ -1,5 +1,6 @@
 //! Each job runs in a dedicated process group. Only local profiles choose programs.
 mod active;
+mod game;
 use crate::identity::{encode, field, random};
 use active::Active;
 use anyhow::{Result, ensure};
@@ -131,6 +132,7 @@ pub struct Runner {
     pub cfg: Value,
     pub(crate) session: Option<(Worker, bool)>,
     running: Option<Active>,
+    game: Option<game::Game>,
     pub(crate) db: rusqlite::Connection,
 }
 /// A bounded display name only. Keep task options out of historical summaries.
@@ -216,6 +218,7 @@ impl Runner {
                 "maa_tasks must contain task names"
             );
         }
+        let game = game::Game::load(dir, &mut cfg)?;
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
         {
@@ -260,6 +263,7 @@ impl Runner {
             cfg,
             session: None,
             running: None,
+            game,
             db,
         })
     }
@@ -267,6 +271,9 @@ impl Runner {
         self.running.is_some() || matches!(self.session, Some((_, true)))
     }
     pub fn tick(&mut self) -> Result<()> {
+        if let Some(game) = &mut self.game {
+            game.reap()?;
+        }
         if let Some((worker, _)) = &mut self.session
             && worker.done()?.is_some()
         {
@@ -384,7 +391,7 @@ impl Runner {
                                     && task["params"]
                                         .get("start_game_enabled")
                                         .is_none_or(|v| v == false),
-                                "Window mode requires a running game"
+                                "Only the node can configure the launcher in window mode"
                             );
                         }
                     }
@@ -430,6 +437,9 @@ impl Runner {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
                 let timeout = self.validate_job(req, true)?;
+                if let Some(game) = &mut self.game {
+                    game.ensure(&mut self.cfg, req)?;
+                }
                 let worker = Worker::launch(&self.dir, &self.cfg, req)?;
                 let worker = Active::new(worker, timeout)?;
                 self.db.execute(
@@ -472,6 +482,7 @@ impl Runner {
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.control_enabled(),
                     "rrwl":self.uses_rrwl(),
+                    "game_launch":self.game.is_some(),
                     "maa_backend":self.cfg["maa_backend"],
                     "maa_input":self.cfg["maa_backend"]!="x11" || self.cfg["x11"]["input"]==true,
                     "maa_tasks": self.cfg["maa_tasks"],

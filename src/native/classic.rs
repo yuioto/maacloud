@@ -43,7 +43,7 @@ fn checked_tasks<'a>(cfg: &Value, job: &'a Value) -> Result<&'a [Value]> {
                     && task["params"]
                         .get("start_game_enabled")
                         .is_none_or(|v| v == false),
-                "Window mode requires a running game"
+                "Only the node can configure the launcher in window mode"
             );
         }
     }
