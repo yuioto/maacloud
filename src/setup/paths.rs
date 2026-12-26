@@ -12,7 +12,10 @@ fn directory(hint: &Path) -> Result<PathBuf> {
         return Ok(path);
     }
     ensure!(path.is_file(), "No file found at {}", hint.display());
-    Ok(path.parent().context("Missing installation directory")?.to_owned())
+    Ok(path
+        .parent()
+        .context("Missing installation directory")?
+        .to_owned())
 }
 
 fn data_dir() -> Result<PathBuf> {
@@ -118,7 +121,9 @@ pub(super) fn project(
     } else if let Some(binary) = env::var_os("MAAFW_BINARY_PATH").filter(|s| !s.is_empty()) {
         cfg["framework_dir"] = json!(framework(&directory(Path::new(&binary))?)?);
     } else {
-        eprintln!("No bundled engine found. You can browse the catalog. Set framework_dir before running PI tasks.");
+        eprintln!(
+            "No bundled engine found. You can browse the catalog. Set framework_dir before running PI tasks."
+        );
     }
     Ok(())
 }

@@ -28,7 +28,12 @@ fn failed_preflight_leaves_a_private_log_without_replaying_the_slot() -> Result<
     assert_eq!(status["plans"][0]["remaining"], 4);
     assert_eq!(status["plans"][0]["next"], first + 60);
     let log = runner.execute(&json!({"action":"log","id":run["id"]}))?;
-    assert!(log["log"].as_str().unwrap().contains("Node has not authorized"));
+    assert!(
+        log["log"]
+            .as_str()
+            .unwrap()
+            .contains("Node has not authorized")
+    );
     assert!(!log.to_string().contains("private-"));
     assert!(!status.to_string().contains("private-"));
     Ok(())

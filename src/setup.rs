@@ -112,8 +112,12 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
         }
         builder.recursive(true).create(&dir)?;
         let file = dir.join("local.json");
-        private(&file, content.as_bytes())
-            .with_context(|| format!("Could not write {}. Existing files are never overwritten", file.display()))?;
+        private(&file, content.as_bytes()).with_context(|| {
+            format!(
+                "Could not write {}. Existing files are never overwritten",
+                file.display()
+            )
+        })?;
         eprintln!("Created {}", file.display());
     } else {
         println!("{content}");

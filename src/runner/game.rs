@@ -60,7 +60,10 @@ impl Game {
         if cfg.get("wait_ready_seconds").is_none() {
             cfg["wait_ready_seconds"] = 60.into();
         }
-        ensure!(cfg["wait_ready_seconds"] != 0, "Automatic launch requires a window readiness timeout");
+        ensure!(
+            cfg["wait_ready_seconds"] != 0,
+            "Automatic launch requires a window readiness timeout"
+        );
         for key in ["maa", "maa_resource_root", "framework_dir"] {
             if let Some(path) = cfg[key].as_str() {
                 cfg[key] = json!(std::path::absolute(dir.join(path))?);

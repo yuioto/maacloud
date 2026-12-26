@@ -33,7 +33,10 @@ impl Runner {
         );
         let control = req["control"] == true;
         if control {
-            ensure!(self.control_enabled(), "Node has not authorized manual takeover");
+            ensure!(
+                self.control_enabled(),
+                "Node has not authorized manual takeover"
+            );
             // Process the confirmed stop and seat handover in one agent turn.
             // A stale confirmation cannot cancel a different run.
             if let Some(id) = req.get("stop_run_id") {
@@ -53,7 +56,10 @@ impl Runner {
                 return Ok(result);
             }
             if worker.done()?.is_some() {
-                bail!("Video process failed to start. Check node log {}", worker.id);
+                bail!(
+                    "Video process failed to start. Check node log {}",
+                    worker.id
+                );
             }
             std::thread::sleep(Duration::from_millis(40));
         }

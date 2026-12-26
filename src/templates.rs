@@ -51,7 +51,10 @@ impl Runner {
                     ON CONFLICT(name) DO UPDATE SET job=excluded.job,label=excluded.label WHERE ?4",
                     params![name, data, job_label(job), req["replace"] == true],
                 )?;
-                ensure!(changed == 1, "A template with this name already exists. Refresh and confirm whether to overwrite it");
+                ensure!(
+                    changed == 1,
+                    "A template with this name already exists. Refresh and confirm whether to overwrite it"
+                );
                 Ok(json!({"name":name}))
             }
             "template_get" => {

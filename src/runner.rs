@@ -310,7 +310,10 @@ impl Runner {
         Ok(())
     }
     fn catalog(&self, job: Option<&Value>) -> Result<Value> {
-        ensure!(self.cfg["project"].is_string(), "No local PI project configured");
+        ensure!(
+            self.cfg["project"].is_string(),
+            "No local PI project configured"
+        );
         crate::native::pi::catalog(&self.cfg, job)
     }
     pub(crate) fn validate_job(&self, req: &Value, check_device: bool) -> Result<Option<Duration>> {
@@ -323,7 +326,11 @@ impl Runner {
             let seconds = value
                 .as_u64()
                 .filter(|n| (1..=366 * 86400).contains(n))
-                .ok_or_else(|| anyhow::anyhow!("Set the task timeout in whole seconds, from 1 second to 366 days"))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "Set the task timeout in whole seconds, from 1 second to 366 days"
+                    )
+                })?;
             limit = Some(seconds.min(limit.unwrap_or(seconds)));
         }
         let timeout = limit.map(Duration::from_secs);
@@ -340,7 +347,10 @@ impl Runner {
                 "Set the ADB serial in local.json on the node first"
             ),
             "rrwl" if inspect => ensure!(self.uses_rrwl(), "rrwl is disabled on this node"),
-            "maa" => ensure!(self.cfg["maa"].is_string(), "MaaCore installation directory is not set"),
+            "maa" => ensure!(
+                self.cfg["maa"].is_string(),
+                "MaaCore installation directory is not set"
+            ),
             "maa_window" if inspect => ensure!(
                 self.cfg["maa"].is_string() && self.cfg["maa_backend"] != "adb",
                 "The classic MAA window backend is disabled on this node"
@@ -408,7 +418,10 @@ impl Runner {
                 "backend"
             };
             if check_device && self.cfg[backend] == "x11" {
-                ensure!(self.cfg["x11"]["input"] == true, "Node has not authorized X11 input");
+                ensure!(
+                    self.cfg["x11"]["input"] == true,
+                    "Node has not authorized X11 input"
+                );
             }
             let needs_adb = if target == "maa" {
                 self.cfg["maa_backend"] == "adb"
