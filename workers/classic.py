@@ -78,6 +78,16 @@ def classic(cfg, job):
         _classic(cfg, job, stack)
 
 
+def _maa_batches(tasks):
+    # MaaCore can advance its own queue after TaskChainError. Wait for the
+    # login attempt to finish successfully before enqueueing the next steps.
+    first = 0
+    for end, task in enumerate(tasks, 1):
+        if task["type"] == "StartUp" or end == len(tasks):
+            yield tasks[first:end]
+            first = end
+
+
 def _classic(cfg, job, stack):
     root = Path(cfg["maa"]).resolve()
     if os.name == "nt":
@@ -159,19 +169,24 @@ def _classic(cfg, job, stack):
             print("MaaCore window ready", backend, "1280x720")
             return
         append = api("AppendTask", integer, handle, text, text)
-        for t in tasks:
-            if not append(instance, t["type"].encode(), json.dumps(t.get("params", {})).encode()):
-                raise ValueError("MaaCore rejected task")
-        if not api("Start", boolean, handle)(instance):
-            raise RuntimeError("MaaCore start")
-        while running(instance):
-            if bridge and bridge.error:
-                raise RuntimeError("window bridge failed") from bridge.error
-            time.sleep(0.2)
-        # The message thread can deliver AllTasksCompleted after Running
-        # changes to false. Require positive confirmation within a short bound.
-        if not completed.wait(timeout=2) or failures:
-            raise RuntimeError("MaaCore did not report success")
+        start = api("Start", boolean, handle)
+        for batch in _maa_batches(tasks):
+            completed.clear()
+            for t in batch:
+                params = json.dumps(t.get("params", {})).encode()
+                if not append(instance, t["type"].encode(), params):
+                    raise ValueError("MaaCore rejected task")
+            if not start(instance):
+                raise RuntimeError("MaaCore start")
+            while running(instance):
+                if bridge and bridge.error:
+                    raise RuntimeError("window bridge failed") from bridge.error
+                time.sleep(0.2)
+            # AllTasksCompleted can arrive after Running changes to false.
+            if not completed.wait(timeout=2) or failures:
+                if batch[-1]["type"] == "StartUp":
+                    raise RuntimeError("Startup failed. Check the login status and pop-ups. No further steps were sent")
+                raise RuntimeError("MaaCore did not report success")
     finally:
         if running(instance):
             stop(instance)
