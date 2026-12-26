@@ -140,6 +140,16 @@ impl Drop for Worker {
     }
 }
 
+// A visual diagnosis is an unverified suggestion for the operator. These
+// decisions flag the incident for review and never dispatch a device action.
+pub(crate) const VISUAL_REVIEWS: &[&str] = &[
+    "review_network",
+    "review_login",
+    "review_update",
+    "review_maintenance",
+    "review_dialog",
+];
+
 pub struct Runner {
     pub dir: PathBuf,
     pub cfg: Value,

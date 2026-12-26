@@ -12,6 +12,10 @@ const PROTOCOL: &str = "2025-11-25";
 
 fn tools() -> Value {
     let token = json!({"type":"string","pattern":"^[A-Za-z0-9_-]{1,48}$"});
+    let responses = ["review", "pause", "probe"]
+        .into_iter()
+        .chain(crate::runner::VISUAL_REVIEWS.iter().copied())
+        .collect::<Vec<_>>();
     json!({"tools":[
         {"name":"node_overview","description":"Read busy state, allowed operations, job aliases and recent runs with incident outcomes. Check this after an uncertain action. No logs or parameters.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
@@ -26,9 +30,9 @@ fn tools() -> Value {
          "inputSchema":{"type":"object","additionalProperties":false,"required":["id","frame","button"],
            "properties":{"id":token,"frame":token,"button":token}},
          "annotations":{"readOnlyHint":false,"destructiveHint":true}},
-        {"name":"respond","description":"Choose an offered non-visual incident response if allowed. Pause affects future schedule slots. Probe checks readiness once. Review flags the event for the owner.",
+        {"name":"respond","description":"Choose an offered response. Pause affects future schedule slots. Probe checks readiness once. Review flags the event for the owner. Only after observe, its reviews list permits a suspected cause for 30 seconds. When unsure use review.",
          "inputSchema":{"type":"object","additionalProperties":false,"required":["id","decision"],
-           "properties":{"id":token,"decision":{"type":"string","enum":["review","pause","probe"]}}},
+           "properties":{"id":token,"decision":{"type":"string","enum":responses}}},
          "annotations":{"readOnlyHint":false,"destructiveHint":true}},
         {"name":"run_job","description":"Start one pre-approved job. It may spend resources. Obtain permission first. Use a unique request ID and reuse it if delivery is uncertain.",
          "inputSchema":{"type":"object","additionalProperties":false,"required":["name","request_id"],

@@ -61,6 +61,12 @@ fn image_data(frame: RgbaImage) -> Result<String> {
 }
 
 impl Recovery {
+    pub(super) fn observed(&self, role: &str, id: &str) -> bool {
+        self.frame.as_ref().is_some_and(|frame| {
+            frame.id == id && frame.role == role && frame.taken.elapsed() < Duration::from_secs(30)
+        })
+    }
+
     // A sleeping worker may restart with a different device, target list or
     // reference image. Do not apply new permissions to a previous failure.
     pub(super) fn binding(&self, cfg: &Value) -> Result<[u8; 32]> {
@@ -257,7 +263,11 @@ impl super::Runner {
                 [id],
             )?;
             ensure!(n == 1, "observation budget exhausted");
-            return policy.observe(&cfg, role, id);
+            let mut result = policy.observe(&cfg, role, id)?;
+            if role != "assistant" || self.assistant.allow_response {
+                result["reviews"] = json!(super::VISUAL_REVIEWS);
+            }
+            return Ok(result);
         }
         let button = field(req, "button")?;
         let result=policy.apply(&cfg,role,req,|| {
@@ -275,5 +285,60 @@ impl super::Runner {
             [field(&result, "outcome")?, id],
         )?;
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runner::Runner;
+
+    #[test]
+    fn suggested_causes_require_the_same_role_and_a_recent_visual_handoff() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut runner = Runner::load(
+            temp.path(),
+            json!({
+                "backend":"adb","serial":"fixture","assistant":{"allow_response":true},
+                "recovery":{"roles":["assistant","responder"],"backend":"adb",
+                    "size":[1280,720],"crop":[100,100,8,8]}
+            }),
+        )?;
+        runner.db.execute_batch(
+            "
+            INSERT INTO runs(id,engine,state,started) VALUES ('r','maafw','running',unixepoch());
+            UPDATE runs SET state='failed' WHERE id='r';
+            UPDATE incidents SET phase='pipeline' WHERE id='r';",
+        )?;
+        let binding = runner.recovery.as_ref().unwrap().binding(&runner.cfg)?;
+        runner.db.execute(
+            "INSERT INTO handoffs(id,looks,binding) VALUES('r',1,?)",
+            [binding],
+        )?;
+        let request = json!({"action":"respond","id":"r","decision":"review_login"});
+        assert!(runner.delegated("assistant", &request).is_err());
+        let observation = |seconds| Observation {
+            id: "r".into(),
+            role: "assistant".into(),
+            token: "fixture".into(),
+            window: "adb".into(),
+            taken: Instant::now() - Duration::from_secs(seconds),
+            pixels: [0; 32],
+        };
+        runner.recovery.as_mut().unwrap().frame = Some(observation(31));
+        assert!(runner.delegated("assistant", &request).is_err());
+        runner.recovery.as_mut().unwrap().frame = Some(observation(0));
+        assert!(runner.delegated("responder", &request).is_err());
+        assert!(runner.respond("assistant", "r", "review_invented").is_err());
+        assert!(runner.awaiting_recovery());
+        runner.delegated("assistant", &request)?;
+        assert!(!runner.awaiting_recovery());
+        assert!(!runner.needs_response()?);
+        assert!(runner.delegated("assistant", &request).is_err());
+        let row = runner.execute(&json!({"action":"status"}))?["incidents"][0].take();
+        assert_eq!(row["decision"], "review_login");
+        assert_eq!(row["actor"], "assistant");
+        assert!(row["outcome"].is_null());
+        Ok(())
     }
 }

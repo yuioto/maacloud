@@ -123,11 +123,21 @@ impl Runner {
 
     pub(crate) fn respond(&mut self, role: &str, id: &str, decision: &str) -> Result<Value> {
         let event = self.incident(role)?;
+        let required = if super::VISUAL_REVIEWS.contains(&decision) {
+            ensure!(
+                event["visual"] == true
+                    && self.recovery.as_ref().is_some_and(|r| r.observed(role, id)),
+                "visual diagnosis requires a recent observation"
+            );
+            "review"
+        } else {
+            decision
+        };
         ensure!(
             event["id"] == id
                 && event["choices"]
                     .as_array()
-                    .is_some_and(|a| a.iter().any(|c| c == decision)),
+                    .is_some_and(|a| a.iter().any(|c| c == required)),
             "expired or unauthorized response"
         );
         // Only the running agent writes this database. Commit before running
@@ -147,6 +157,7 @@ impl Runner {
             ensure!(n == 1, "schedule changed");
         }
         tx.commit()?;
+        self.invalidate_observation();
         if decision == "probe" {
             let run = self.execute(&self.probe_job())?;
             self.db.execute(
