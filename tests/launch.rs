@@ -1,0 +1,166 @@
+//! End-to-end opt-in launch on a new rrwl display. No game or interpreter.
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const EXE: &str = env!("CARGO_BIN_EXE_maacloud");
+
+struct ChildProcess(Child);
+impl ChildProcess {
+    fn start(cmd: &mut Command) -> Result<Self> {
+        Ok(Self(cmd.stderr(Stdio::piped()).spawn()?))
+    }
+    fn greeting(&mut self) -> Result<String> {
+        let stderr = self.0.stderr.as_mut().unwrap();
+        let mut line = String::new();
+        BufReader::new(stderr).read_line(&mut line)?;
+        ensure!(!line.is_empty(), "missing child greeting");
+        Ok(line)
+    }
+    fn shutdown(&mut self) -> Result<()> {
+        use rustix::process::{Pid, Signal, kill_process};
+        kill_process(Pid::from_raw(self.0.id() as i32).unwrap(), Signal::TERM)?;
+        until(|| Ok(self.0.try_wait()?.is_some()))?;
+        ensure!(self.0.wait()?.success(), "unexpected child exit");
+        Ok(())
+    }
+}
+impl Drop for ChildProcess {
+    fn drop(&mut self) {
+        if self.0.try_wait().is_ok_and(|s| s.is_none()) {
+            let _ = self.shutdown();
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done()? {
+        ensure!(Instant::now() < end, "timed out");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires zenity"]
+fn signed_tasks_launch_once_and_follow_owned_restarts() -> Result<()> {
+    let rrwl = fs::canonicalize(env::var("RRWL_BIN")?)?;
+    let framework = fs::canonicalize(env::var("MAAFW_BINARY_PATH")?)?;
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let command = |program: &Path| {
+        let mut cmd = Command::new(program);
+        cmd.current_dir(root)
+            .env_clear()
+            .env("PATH", root.join("empty"))
+            .env("XDG_RUNTIME_DIR", root)
+            .env("HOME", root)
+            .env("RRWL_INSTANCE", "fixture")
+            .env("RRWL_LAYOUT", "fullscreen");
+        if let Some(node) = env::var_os("RRWL_RENDER_NODE") {
+            cmd.env("RRWL_RENDER_NODE", node);
+        }
+        cmd
+    };
+    let node = || command(Path::new(EXE));
+    let _server = ChildProcess::start(command(&rrwl).args(["serve", "1280", "720"]))?;
+    let socket = root.join("rrwl-fixture/control.sock");
+    until(|| Ok(socket.exists()))?;
+    let info = || -> Result<Value> {
+        let output = command(&rrwl).args(["read", "/output/info"]).output()?;
+        ensure!(output.status.success());
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    ensure!(
+        node()
+            .args(["provision", ".", "fixture"])
+            .status()?
+            .success()
+    );
+    let profile = json!({
+        "program":rrwl,
+        "args":["run","--","/usr/bin/zenity","--info","--text=private fixture","--timeout=90"],
+        "env":{"GDK_BACKEND":"wayland","GSK_RENDERER":"cairo","RRWL_SOCKET":"/wrong/socket"}
+    });
+    fs::write(root.join("game.json"), profile.to_string())?;
+    ensure!(
+        node()
+            .args(["setup", ".", "fixture", "--project"])
+            .arg(project)
+            .args(["--controller", "Desktop", "--framework"])
+            .arg(framework)
+            .arg("--rrwl")
+            .arg(socket)
+            .args(["--game", "game.json", "--write"])
+            .status()?
+            .success()
+    );
+    let mut relay = ChildProcess::start(node().args(["serve", "relay", "127.0.0.1:0"]))?;
+    let address = relay.greeting()?;
+    let url = format!(
+        "http://{}",
+        address.split_whitespace().last().context("relay")?
+    );
+    let mut agent = ChildProcess::start(node().args(["agent", &url, "agent/fixture.secret.json"]))?;
+    ensure!(agent.greeting()?.contains("ready"));
+    let call = |req: Value| -> Result<Value> {
+        let out = node()
+            .args(["call", &url, "client/fixture.secret.json", &req.to_string()])
+            .output()?;
+        let reply: Value = serde_json::from_slice(&out.stdout)?;
+        ensure!(out.status.success() && reply["ok"] == true, "{reply}");
+        Ok(reply["data"].clone())
+    };
+    let run = |req: Value| -> Result<()> {
+        let task = call(req)?;
+        until(|| {
+            let status = call(json!({"action":"status"}))?;
+            let last = &status["runs"][0];
+            ensure!(last["id"] == task["id"]);
+            if last["state"] == "running" {
+                return Ok(false);
+            }
+            ensure!(
+                last["state"] == "succeeded",
+                "{last} {}",
+                call(json!({"action":"log","id":task["id"]}))?
+            );
+            Ok(true)
+        })
+    };
+    let status = call(json!({"action":"status"}))?;
+    ensure!(status["game_launch"] == true && !status.to_string().contains("private fixture"));
+    call(json!({"action":"catalog"}))?;
+    run(json!({"action":"start","engine":"inspect","target":"maafw"}))?;
+    run(json!({"action":"start","engine":"mock","seconds":0}))?;
+    ensure!(call(json!({"action":"start","engine":"maafw","tasks":[{"name":"unknown"}]})).is_err());
+    ensure!(info()?["next_window_id"] == 1);
+    let job = json!({"action":"start","engine":"maafw","tasks":[{"name":"Click"}],"timeout":15});
+    run(job.clone())?;
+    run(job.clone())?;
+    let display = info()?;
+    ensure!(display["next_window_id"] == 2 && display["window_count"] == 1);
+    ensure!(
+        command(&rrwl)
+            .args(["write", "/windows/1/ctl", "close"])
+            .status()?
+            .success()
+    );
+    until(|| Ok(info()?["window_count"] == 0))?;
+    std::thread::sleep(Duration::from_millis(300));
+    run(job)?;
+    ensure!(info()?["next_window_id"] == 3);
+    agent.shutdown()?;
+    until(|| Ok(info()?["window_count"] == 0))?;
+    Ok(())
+}
