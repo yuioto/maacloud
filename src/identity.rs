@@ -82,7 +82,10 @@ pub(crate) const DELEGATES: [&str; 2] = ["assistant", "responder"];
 
 /// Offline enrollment. Installing the public pin on the node is the grant.
 pub fn grant(root: &Path, node: &str, role: &str) -> Result<()> {
-    ensure!(valid(node) && DELEGATES.contains(&role), "invalid grant");
+    ensure!(
+        valid(node) && (DELEGATES.contains(&role) || role == "fleet"),
+        "invalid grant"
+    );
     let name = format!("{node}.secret.json");
     let owner = read(&root.join("client").join(&name))?;
     ensure!(
@@ -94,6 +97,25 @@ pub fn grant(root: &Path, node: &str, role: &str) -> Result<()> {
     let relay = root
         .join("relay")
         .join(format!("{node}.{role}.secret.json"));
+    if role == "fleet" {
+        // A capacity reader only sees a demand bit. It cannot even fetch
+        // encrypted packets, sign a task or register a wake time.
+        ensure!(
+            !path.try_exists()? && !relay.try_exists()?,
+            "grant already exists"
+        );
+        fs::create_dir_all(root.join(role))?;
+        fs::create_dir_all(root.join("relay"))?;
+        let token = encode(random::<32>()?);
+        private(
+            &path,
+            &serde_json::to_vec_pretty(&json!({"role":role,"node":node,"token":token}))?,
+        )?;
+        return private(
+            &relay,
+            &serde_json::to_vec_pretty(&json!({"node":node,role:digest(&token)}))?,
+        );
+    }
     let pin = root.join("agent").join(format!("{node}.{role}.peer.json"));
     ensure!(
         ![&path, &relay, &pin]

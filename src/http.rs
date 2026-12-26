@@ -88,10 +88,11 @@ pub fn serve_with(server: Server, backend: impl RelayBackend) -> Result<()> {
             .context("route")?;
         ensure!(valid(node), "node");
         let (role, op) = match op.split_once('/') {
+            Some(("fleet", "demand")) => ("fleet", "demand"),
             Some(("responder", "attention")) => ("responder", "attention"),
             Some((role, op @ ("submit" | "result"))) if DELEGATES.contains(&role) => (role, op),
             None if matches!(op, "submit" | "result" | "seen") => ("client", op),
-            None if matches!(op, "reply" | "poll") => ("agent", op),
+            None if matches!(op, "reply" | "poll" | "demand" | "sleep") => ("agent", op),
             _ => anyhow::bail!("route"),
         };
         auth(r, &backend.token_digest(node, role)?)?;

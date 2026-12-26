@@ -9,7 +9,7 @@ use std::path::Path;
 const HELP: &str = "maacloud standalone [ROOT [UI_PORT]]
 maacloud launch GAME_PROFILE.json
 maacloud provision ROOT NODE
-maacloud grant ROOT NODE assistant|responder
+maacloud grant ROOT NODE assistant|responder|fleet
 maacloud mcp URL ASSISTANT_PROFILE
 maacloud respond URL RESPONDER_PROFILE [MODEL.json] [--once]
 maacloud serve RELAY_DIR [BIND]

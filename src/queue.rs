@@ -35,7 +35,9 @@ impl RelayBackend for LocalRelay {
         ensure!(valid(node), "invalid profile");
         let name = match role {
             "client" | "agent" => format!("{node}.secret.json"),
-            role if DELEGATES.contains(&role) => format!("{node}.{role}.secret.json"),
+            role if role == "fleet" || DELEGATES.contains(&role) => {
+                format!("{node}.{role}.secret.json")
+            }
             _ => anyhow::bail!("invalid role"),
         };
         let profile = read(&self.profiles.join(name))?;
@@ -83,6 +85,9 @@ impl Queue {
         if !db.column_exists(None, "nodes", "attention")? {
             db.execute_batch("ALTER TABLE nodes ADD COLUMN attention INTEGER NOT NULL DEFAULT 0")?;
         }
+        if !db.column_exists(None, "nodes", "wake")? {
+            db.execute_batch("ALTER TABLE nodes ADD COLUMN wake INTEGER NOT NULL DEFAULT 0")?;
+        }
         Ok(Self(db))
     }
     pub fn exchange(&mut self, node: &str, op: &str, body: &[u8], now: i64) -> Result<Vec<u8>> {
@@ -115,11 +120,37 @@ impl Queue {
                 )?;
                 tx.commit()?;
             }
+            "demand" => {
+                // Observing capacity must never lease a packet or imply that
+                // an execution node has checked in.
+                ensure!(body.is_empty(), "unexpected request body");
+                let needed:bool=db.query_one(
+                    "SELECT EXISTS(SELECT 1 FROM packets WHERE node=?1 AND reply IS NULL AND lease<=?2)
+                     OR EXISTS(SELECT 1 FROM nodes WHERE node=?1 AND wake>0 AND wake<=?2)",
+                    params![node,now],|r|r.get(0))?;
+                result.push(if needed { b'1' } else { b'0' });
+            }
+            "sleep" => {
+                let wake = i64::from_be_bytes(body.try_into()?);
+                ensure!(
+                    wake == 0 || (wake > now && wake <= now + 367 * 86400),
+                    "invalid wake time"
+                );
+                // Check again in the same statement that marks a node asleep.
+                // A later submit immediately makes demand visible to the fleet.
+                let n = db.execute(
+                    "UPDATE nodes SET seen=0,wake=?3 WHERE node=?1 AND NOT EXISTS(
+                       SELECT 1 FROM packets WHERE node=?1 AND reply IS NULL AND lease<=?2
+                    )",
+                    params![node, now, wake],
+                )?;
+                result.push(if n == 1 { b'1' } else { b'0' });
+            }
             "poll" => {
                 ensure!(body.is_empty() || body == b"1", "invalid hint");
                 db.execute(
                     "INSERT INTO nodes(node,seen,attention) VALUES(?,?,?) ON CONFLICT(node)
-                     DO UPDATE SET seen=excluded.seen,attention=excluded.attention
+                     DO UPDATE SET seen=excluded.seen,attention=excluded.attention,wake=0
                      WHERE seen<excluded.seen OR attention<>excluded.attention",
                     params![node, now, !body.is_empty()],
                 )?;
