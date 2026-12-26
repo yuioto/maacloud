@@ -167,6 +167,43 @@ def _pc_fight_rules():
     }
 
 
+def _pc_production_filter():
+    # The filter persists across rooms. Open the roster once before the
+    # production loop, check "not stationed", then return without submitting.
+    def label(text, area, next_task, click=True):
+        return {
+            "algorithm": "OcrDetect",
+            "text": [text],
+            "roi": area,
+            "action": "ClickSelf" if click else "DoNothing",
+            "postDelay": 600 if click else 0,
+            "next": [next_task],
+        }
+
+    top = [1054, 16, 132, 50]
+    entries = ["InfrastAddOperatorMfgAggressive", "InfrastAddOperatorTradeAggressive"]
+    rules = {
+        # Reception also visits this tab but has no production roster heading.
+        "InfrastBottomLeftTab": {"next": [*entries, "Stop"]},
+        "CloudIdle": label("未进驻", top, "CloudLeaveList", False),
+        "CloudFilter": label("进驻状态", top, "CloudPickIdle"),
+        "CloudPickIdle": label("未进驻", [1054, 161, 132, 64], "CloudIdle"),
+        "CloudLeaveList": {
+            "baseTask": "ReturnButton",
+            "template": ["Return.png", "Return-White.png"],
+            "next": ["Stop"],
+            "onErrorNext": [],
+            "postDelay": 1200,
+        },
+    }
+    for entry in entries:
+        rules[entry] = {
+            "action": "ClickSelf",
+            "next": ["CloudIdle", "CloudFilter"],
+        }
+    return rules
+
+
 def _pc_rules(cfg, job, version):
     if (
         cfg.get("maa_backend") not in ("rrwl", "x11")
@@ -192,6 +229,7 @@ def _pc_rules(cfg, job, version):
                 "next": [],
                 "postDelay": 1500,
             }
+            rules.update(_pc_production_filter())
     return rules
 
 
@@ -225,7 +263,9 @@ def _pc_infrast_templates(resources, overlay, rules):
     for room, expected, size in (("Mfg", (312, 41), (296, 39)), ("Trade", (311, 43), (292, 40))):
         label = f"AddOperator{room}Aggressive"
         if images := variant(f"AddOperator/{label}.png", expected, size, f"Pc{label}.png"):
-            rules[f"Infrast{label}"] = {"template": images, "templThreshold": [0.8, 0.9]}
+            rules.setdefault(f"Infrast{label}", {}).update(
+                template=images, templThreshold=[0.8, 0.9]
+            )
 
     if images := variant(
         "Product/InfrastMfgDogFoodFlag.png", (106, 41), (103, 40), "PcCombatRecord.png"
