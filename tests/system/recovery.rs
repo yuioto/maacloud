@@ -198,3 +198,53 @@ fn control_plane_can_recover_an_opted_in_crop() -> Result<()> {
 fn local_recovery_works_during_a_relay_outage() -> Result<()> {
     model_handoff(true)
 }
+
+#[test]
+#[ignore = "uses local relay, fake ADB and the installed MaaCore library"]
+fn classic_failure_is_actionable_without_restarting_the_chain() -> Result<()> {
+    use super::service::until;
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let node = Node::new(root, "classic")?;
+    grant(root, "classic", "assistant")?;
+    let ai = Link::new(
+        &node.url(),
+        &root.join("assistant/classic.secret.json"),
+        "assistant",
+    )?;
+    let mut cfg = configure(&node.local, &["assistant"])?;
+    cfg["maa"] =
+        json!(Path::new(&std::env::var_os("MAA_ROOT").expect("set MAA_ROOT")).canonicalize()?);
+    cfg["maa_tasks"] = json!(["Custom"]);
+    cfg["stall_seconds"] = 12.into();
+    fs::write(node.local.join("local.json"), cfg.to_string())?;
+    let _agent = node.start()?;
+    let run = node.call(json!({"action":"start","engine":"maa","timeout":35,
+        "tasks":[{"type":"Custom","params":{"task_names":["NoSuchMaaCloudFixture"]}},
+                 {"type":"Custom","params":{"task_names":["AwardCheckSkip"]}}]}))?;
+    let event = until(40, || {
+        let event = ai.call(&json!({"action":"incident"}))?["data"].take();
+        Ok(event.is_object().then_some(event))
+    })?;
+    assert_eq!(event["id"], run["id"]);
+    assert_eq!(event["engine"], "maa");
+    assert_eq!(event["phase"], "task");
+    assert_eq!(event["visual"], true);
+    let look = ai.call(&json!({"action":"observe","id":run["id"]}))?;
+    let action =
+        json!({"action":"recover","id":run["id"],"frame":look["data"]["frame"],"button":"dismiss"});
+    assert_eq!(ai.call(&action)?["data"]["outcome"], "verified");
+    let status = node.status()?;
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    assert_ne!(status["runs"][0]["state"], "succeeded");
+    let log = node.call(json!({"action":"log","id":run["id"]}))?;
+    assert!(
+        log["log"]
+            .as_str()
+            .unwrap()
+            .matches("MaaCore Custom started")
+            .count()
+            <= 1
+    );
+    Ok(())
+}
