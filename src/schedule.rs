@@ -13,11 +13,7 @@ impl Runner {
         match field(req, "action")? {
             "schedule" => {
                 let job = &req["job"];
-                ensure!(
-                    job["action"] == "start"
-                        && matches!(field(job, "engine")?, "mock" | "maa" | "maafw" | "inspect"),
-                    "invalid scheduled job"
-                );
+                self.validate_job(job)?;
                 let first = req["first"].as_i64().unwrap_or(0);
                 let every = req["every"].as_i64().unwrap_or(0);
                 let count = req["count"].as_i64().unwrap_or(1);

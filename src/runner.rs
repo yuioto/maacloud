@@ -178,7 +178,12 @@ impl Runner {
     }
     fn catalog(&self) -> Result<Value> {
         ensure!(self.cfg["project"].is_string(), "No local PI project configured");
-        let mut cmd = Command::new(self.cfg["python"].as_str().unwrap_or("python3"));
+        let mut cmd = Command::new(
+            self.cfg["worker_python"]
+                .as_str()
+                .or_else(|| self.cfg["python"].as_str())
+                .unwrap_or("python3"),
+        );
         let mut p = cmd
             .args([
                 "-I",
@@ -205,6 +210,51 @@ impl Runner {
         );
         Ok(serde_json::from_slice(&out.stdout)?)
     }
+    pub(crate) fn validate_job(&self, req: &Value) -> Result<()> {
+        ensure!(req["action"] == "start", "expected start");
+        let engine = field(req, "engine")?;
+        let inspect = engine == "inspect";
+        let target = if inspect {
+            field(req, "target")?
+        } else {
+            engine
+        };
+        match target {
+            "maa" => ensure!(self.cfg["maa"].is_string(), "MaaCore installation directory is not set"),
+            "maafw" => ensure!(
+                self.cfg["project"].is_string() && self.cfg["controller"].is_string(),
+                "PI project or controller is not set"
+            ),
+            "mock" if !inspect => {
+                ensure!(
+                    req.get("seconds")
+                        .is_none_or(|v| v.as_f64().is_some_and(|n| (0.0..=300.).contains(&n))),
+                    "Mock task duration must be between 0 and 300 seconds"
+                );
+                return Ok(());
+            }
+            _ => anyhow::bail!("unknown engine"),
+        }
+        if !inspect {
+            if target == "maa"
+                || (self.cfg["backend"] != "rrwl"
+                    && matches!(self.cfg["controller"].as_str(), Some("ADB" | "CloudADB")))
+            {
+                ensure!(
+                    self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
+                    "Set the ADB serial in local.json on the node first"
+                );
+            }
+            ensure!(
+                req["tasks"]
+                    .as_array()
+                    .is_some_and(|tasks| !tasks.is_empty())
+                    || (target == "maafw" && req["preset"].is_string()),
+                "Select a task or preset"
+            );
+        }
+        Ok(())
+    }
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
         match field(req, "action")? {
@@ -214,10 +264,7 @@ impl Runner {
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
-                ensure!(
-                    matches!(engine, "mock" | "maa" | "maafw" | "inspect"),
-                    "unknown engine"
-                );
+                self.validate_job(req)?;
                 let worker = Worker::launch(
                     &self.dir,
                     concat!(
@@ -254,10 +301,24 @@ impl Runner {
                 let mut q = self
                     .db
                     .prepare("SELECT * FROM runs ORDER BY rowid DESC LIMIT 30")?;
-                let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"engine":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"started":r.get::<_,i64>(3)?,"ended":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(
-                    json!({"plans":self.schedule(&json!({"action":"plans"}))?,"runs":rows,"busy":self.busy(),"maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string()}),
-                )
+                let rows = q
+                    .query_map([], |r| {
+                        Ok(json!({
+                            "id":r.get::<_,String>(0)?,
+                            "engine":r.get::<_,String>(1)?,
+                            "state":r.get::<_,String>(2)?,
+                            "started":r.get::<_,i64>(3)?,
+                            "ended":r.get::<_,Option<i64>>(4)?
+                        }))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(json!({
+                    "plans":self.schedule(&json!({"action":"plans"}))?,
+                    "runs":rows,"busy":self.busy(),
+                    "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
+                    "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,
+                    "controller":self.cfg["controller"],"adb":self.cfg["serial"].is_string()
+                }))
             }
             "log" => {
                 let id = field(req, "id")?;

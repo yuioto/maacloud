@@ -84,7 +84,10 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             Ok(data) => json!({"ok":true,"data":data}),
             Err(e) => json!({"ok":false,"error":e.to_string()}),
         };
-        let bytes = serde_json::to_vec(&result)?;
+        let mut bytes = serde_json::to_vec(&result)?;
+        if bytes.len() > crate::MAX_BODY {
+            bytes = serde_json::to_vec(&json!({"ok":false,"error":"response too large"}))?;
+        }
         let reply = seal_result(&link.keys.sign, &link.keys.encrypt, ticket, &bytes)?;
         pending = Some((ticket.expires, reply));
     }
