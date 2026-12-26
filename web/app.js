@@ -82,6 +82,9 @@ function showIncidents(data) {
     if (item.decision === 'recover') outcome = item.button + ' · ' + checks[item.outcome];
     if (item.actor && item.actor !== 'owner') outcome = item.actor + ' · ' + outcome;
     if (item.observations) outcome += ' · ' + item.observations + ' crop request' + (item.observations === 1 ? '' : 's');
+    if (item.phase === 'scale_mismatch') {
+      outcome = [outcome, 'Set UI scale to 100% under Settings > Game before starting another task.'].filter(Boolean).join(' · ');
+    }
     const actions = [];
     if (item.engine !== 'schedule') actions.push(logButton(item.id));
     if (item.probe) actions.push(logButton(item.probe,'Check log'));

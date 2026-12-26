@@ -28,6 +28,7 @@ const PHASES: &[&str] = &[
     "rewards",
     "task",
     "pipeline",
+    "scale_mismatch",
 ];
 
 struct Writer {
@@ -62,7 +63,11 @@ fn report(phase: Option<u8>) {
     if let Some(writer) = REPORT.get()
         && let Ok(mut writer) = writer.lock()
     {
-        if let Some(p) = phase {
+        // Asynchronous capture can detect an unsafe scale while the
+        // task thread is still changing phases. Preserve the stop reason.
+        if let Some(p) = phase
+            && PHASES[writer.phase as usize] != "scale_mismatch"
+        {
             writer.phase = p
         }
         writer.count = writer.count.wrapping_add(1);

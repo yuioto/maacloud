@@ -107,6 +107,7 @@ impl HomeScale {
                 let tip = "Home screen UI scale appears to be 90%. Set UI scale to 100% in Settings > Game";
                 println!("MaaCore {tip}");
                 if !inspect {
+                    super::progress::phase("scale_mismatch");
                     bail!("{tip}");
                 }
             }

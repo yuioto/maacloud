@@ -64,6 +64,8 @@ fn frame(root: &Path, scene: Scene) -> Result<RgbaImage> {
 }
 
 fn worker(root: &Path, scene: Scene) -> Result<()> {
+    let mut progress = progress::Track::new(Path::new("."), None)?;
+    progress::connect(progress.path().to_str().context("progress path")?)?;
     let (task, params, expected) = match scene {
         Scene::Scale | Scene::Covered => (
             "StartUp",
@@ -120,6 +122,19 @@ fn worker(root: &Path, scene: Scene) -> Result<()> {
         return result;
     };
     let error = result.err().context("MaaCore failed to stop")?;
+    progress.refresh();
+    let phase = match scene {
+        Scene::Scale | Scene::Covered => "scale_mismatch",
+        Scene::Conflict => "staffing_conflict",
+        Scene::Defeat => "battle_failed",
+        Scene::Proxy => "auto_deploy",
+        Scene::OneSeven => unreachable!(),
+    };
+    ensure!(
+        progress.phase() == phase,
+        "expected {phase}, got {}",
+        progress.phase()
+    );
     ensure!(
         error.to_string().contains(expected),
         "expected {expected}, got {error:#}"
