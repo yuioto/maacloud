@@ -37,3 +37,4 @@ if-addrs = "0.14"
 
 [dev-dependencies]
 flate2 = "1"
+libc = "0.2"
