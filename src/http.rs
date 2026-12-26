@@ -1,7 +1,7 @@
 //! Small HTTP boundary shared by the relay and trusted loopback UI.
 use crate::{
     Ticket,
-    identity::{Identity, digest, encode, now, random, valid},
+    identity::{DELEGATES, Identity, digest, encode, now, random, valid},
     open_result,
     queue::{LocalRelay, RelayBackend},
     seal,
@@ -87,9 +87,10 @@ pub fn serve_with(server: Server, backend: impl RelayBackend) -> Result<()> {
             .and_then(|p| p.split_once('/'))
             .context("route")?;
         ensure!(valid(node), "node");
-        let role = match op {
-            "submit" | "result" | "seen" => "client",
-            "reply" | "poll" => "agent",
+        let (role, op) = match op.split_once('/') {
+            Some((role, op @ ("submit" | "result"))) if DELEGATES.contains(&role) => (role, op),
+            None if matches!(op, "submit" | "result" | "seen") => ("client", op),
+            None if matches!(op, "reply" | "poll") => ("agent", op),
             _ => anyhow::bail!("route"),
         };
         auth(r, &backend.token_digest(node, role)?)?;
@@ -115,7 +116,11 @@ impl Link {
             "use HTTPS for remote connections"
         );
         let keys = Identity::load(path, role)?;
-        let base = format!("{url}/v1/{}", keys.node);
+        let mut base = format!("{url}/v1/{}", keys.node);
+        if DELEGATES.contains(&role) {
+            base.push('/');
+            base.push_str(role);
+        }
         let http = ureq::Agent::config_builder()
             .max_redirects(0)
             .proxy(None)

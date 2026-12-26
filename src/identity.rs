@@ -77,6 +77,74 @@ pub fn provision(root: &Path, node: &str) -> Result<()> {
     }
     private(&path("relay"), &serde_json::to_vec_pretty(&relay)?)
 }
+
+pub(crate) const DELEGATES: [&str; 2] = ["assistant", "responder"];
+
+/// Offline enrollment. Installing the public pin on the node is the grant.
+pub fn grant(root: &Path, node: &str, role: &str) -> Result<()> {
+    ensure!(valid(node) && DELEGATES.contains(&role), "invalid grant");
+    let name = format!("{node}.secret.json");
+    let owner = read(&root.join("client").join(&name))?;
+    ensure!(
+        owner["node"] == node && owner["role"] == "client",
+        "wrong owner"
+    );
+    Peer::parse(&owner["peer"])?;
+    let path = root.join(role).join(&name);
+    let relay = root
+        .join("relay")
+        .join(format!("{node}.{role}.secret.json"));
+    let pin = root.join("agent").join(format!("{node}.{role}.peer.json"));
+    ensure!(
+        ![&path, &relay, &pin]
+            .iter()
+            .any(|p| p.try_exists().unwrap_or(true)),
+        "grant already exists"
+    );
+    let (secret, peer) = pair()?;
+    let token = encode(random::<32>()?);
+    let profile =
+        json!({"role":role,"node":node,"token":token,"secret":secret,"peer":owner["peer"]});
+    let routing = json!({"node":node,role:digest(&token)});
+    let public = json!({"node":node,"role":role,"peer":peer});
+    fs::create_dir_all(root.join(role))?;
+    fs::create_dir_all(root.join("relay"))?;
+    fs::create_dir_all(root.join("agent"))?;
+    private(&path, &serde_json::to_vec_pretty(&profile)?)?;
+    private(&relay, &serde_json::to_vec_pretty(&routing)?)?;
+    private(&pin, &serde_json::to_vec_pretty(&public)?)
+}
+
+pub(crate) struct Peer {
+    pub verify: VerifyingKey<MlDsa65>,
+    pub encrypt: EK,
+}
+
+impl Peer {
+    fn parse(p: &Value) -> Result<Self> {
+        let verify = B64.decode(field(p, "verify")?)?;
+        let encrypt = B64.decode(field(p, "encrypt")?)?;
+        Ok(Self {
+            verify: VerifyingKey::decode(&verify.as_slice().try_into()?),
+            encrypt: EK::new(&encrypt.as_slice().try_into()?)
+                .map_err(|_| anyhow!("invalid peer key"))?,
+        })
+    }
+
+    pub(crate) fn delegates(dir: &Path, node: &str) -> Result<Vec<(&'static str, Self)>> {
+        let mut peers = Vec::new();
+        for role in DELEGATES {
+            let file = dir.join(format!("{node}.{role}.peer.json"));
+            if file.try_exists()? {
+                let p = read(&file)?;
+                ensure!(p["node"] == node && p["role"] == role, "wrong delegate pin");
+                peers.push((role, Self::parse(&p["peer"])?));
+            }
+        }
+        Ok(peers)
+    }
+}
+
 pub struct Identity {
     pub node: String,
     pub token: String,
@@ -92,16 +160,15 @@ impl Identity {
             p["role"] == role && valid(field(&p, "node")?),
             "wrong profile"
         );
-        let bytes =
-            |part: &str, k: &str| -> Result<Vec<u8>> { Ok(B64.decode(field(&p[part], k)?)?) };
+        let bytes = |k: &str| -> Result<Vec<u8>> { Ok(B64.decode(field(&p["secret"], k)?)?) };
+        let peer = Peer::parse(&p["peer"])?;
         Ok(Self {
             node: field(&p, "node")?.into(),
             token: field(&p, "token")?.into(),
-            sign: SigningKey::from_seed(&bytes("secret", "sign")?.as_slice().try_into()?),
-            decrypt: DK::from_seed(bytes("secret", "kem")?.as_slice().try_into()?),
-            verify: VerifyingKey::decode(&bytes("peer", "verify")?.as_slice().try_into()?),
-            encrypt: EK::new(&bytes("peer", "encrypt")?.as_slice().try_into()?)
-                .map_err(|_| anyhow!("invalid peer key"))?,
+            sign: SigningKey::from_seed(&bytes("sign")?.as_slice().try_into()?),
+            decrypt: DK::from_seed(bytes("kem")?.as_slice().try_into()?),
+            verify: peer.verify,
+            encrypt: peer.encrypt,
         })
     }
 }

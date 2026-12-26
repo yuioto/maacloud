@@ -1,7 +1,7 @@
 //! Relay state contains packet bytes and routing metadata only.
 use crate::{
     DOMAIN, HEADER, KEM, MAX_BODY, RESULT, SIG,
-    identity::{encode, field, read, valid},
+    identity::{DELEGATES, encode, field, read, valid},
 };
 use anyhow::{Result, anyhow, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -32,11 +32,13 @@ impl LocalRelay {
 
 impl RelayBackend for LocalRelay {
     fn token_digest(&self, node: &str, role: &str) -> Result<String> {
-        ensure!(
-            valid(node) && matches!(role, "client" | "agent"),
-            "invalid profile"
-        );
-        let profile = read(&self.profiles.join(format!("{node}.secret.json")))?;
+        ensure!(valid(node), "invalid profile");
+        let name = match role {
+            "client" | "agent" => format!("{node}.secret.json"),
+            role if DELEGATES.contains(&role) => format!("{node}.{role}.secret.json"),
+            _ => anyhow::bail!("invalid role"),
+        };
+        let profile = read(&self.profiles.join(name))?;
         ensure!(profile["node"] == node, "profile");
         Ok(field(&profile, role)?.to_owned())
     }

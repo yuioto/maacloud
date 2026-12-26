@@ -1,5 +1,6 @@
 //! Each job runs in a dedicated process group. Only local profiles choose programs.
 mod active;
+mod delegated;
 mod game;
 use crate::identity::{encode, field, random};
 use active::Active;

@@ -9,6 +9,7 @@ use std::path::Path;
 const HELP: &str = "maacloud standalone [ROOT [UI_PORT]]
 maacloud launch GAME_PROFILE.json
 maacloud provision ROOT NODE
+maacloud grant ROOT NODE assistant|responder
 maacloud serve RELAY_DIR [BIND]
 maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
@@ -67,6 +68,7 @@ fn main() -> Result<()> {
         ["standalone", root] => maacloud::http::standalone(Path::new(root), 8787)?,
         ["standalone", root, port] => maacloud::http::standalone(Path::new(root), port.parse()?)?,
         ["provision", root, name] => provision(Path::new(root), name)?,
+        ["grant", root, node, role] => maacloud::identity::grant(Path::new(root), node, role)?,
         ["serve", root] => serve(Path::new(root), "127.0.0.1:8080")?,
         ["serve", root, bind] => serve(Path::new(root), bind)?,
         ["ui", url, root] => maacloud::ui::start(url, Path::new(root), 8787)?,

@@ -1,6 +1,6 @@
 use crate::{
     http::Link,
-    identity::{now, read},
+    identity::{Peer, now, read},
     inbox::Inbox,
     runner::Runner,
     seal_result,
@@ -19,10 +19,9 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
         signal_hook::flag::register(sig, Arc::clone(&stop))?;
     }
     let link = Link::new(url, profile, "agent")?;
-    let dir = profile
-        .parent()
-        .context("profile path")?
-        .join(&link.keys.node);
+    let root = profile.parent().context("profile path")?;
+    let dir = root.join(&link.keys.node);
+    let delegates = Peer::delegates(root, &link.keys.node)?;
     std::fs::create_dir_all(&dir)?;
     let lock = File::create(dir.join("agent.lock"))?;
     lock.try_lock().context("agent already running")?;
@@ -82,24 +81,41 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             std::thread::sleep(Duration::from_millis(400));
             continue;
         }
-        let Ok((ticket, input)) =
-            inbox.accept(&link.keys.verify, &link.keys.decrypt, now()?, &wire)
+        // The verified key determines the role, regardless of the relay route
+        // or any claims inside the message. Reply only to the matching peer.
+        let at = now()?;
+        let peers = std::iter::once(("client", &link.keys.verify, &link.keys.encrypt)).chain(
+            delegates
+                .iter()
+                .map(|(role, p)| (*role, &p.verify, &p.encrypt)),
+        );
+        let Some((role, encrypt, (ticket, input))) =
+            peers.into_iter().find_map(|(role, verify, encrypt)| {
+                inbox
+                    .accept(verify, &link.keys.decrypt, at, &wire)
+                    .ok()
+                    .map(|v| (role, encrypt, v))
+            })
         else {
             eprintln!("discarded invalid or duplicate command");
             continue;
         };
         let action = serde_json::from_slice::<Value>(&input)
             .map_err(Into::into)
-            .and_then(|req| runner.execute(&req));
+            .and_then(|req| match role {
+                "client" => runner.execute(&req),
+                _ => runner.delegated(role, &req),
+            });
         let result = match action {
             Ok(data) => json!({"ok":true,"data":data}),
-            Err(e) => json!({"ok":false,"error":e.to_string()}),
+            Err(e) if role == "client" => json!({"ok":false,"error":e.to_string()}),
+            Err(_) => json!({"ok":false,"error":"Delegate request rejected"}),
         };
         let mut bytes = serde_json::to_vec(&result)?;
         if bytes.len() > crate::MAX_BODY {
             bytes = serde_json::to_vec(&json!({"ok":false,"error":"response too large"}))?;
         }
-        let reply = seal_result(&link.keys.sign, &link.keys.encrypt, ticket, &bytes)?;
+        let reply = seal_result(&link.keys.sign, encrypt, ticket, &bytes)?;
         pending = Some((ticket.expires, reply));
     }
 }
