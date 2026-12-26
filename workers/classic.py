@@ -25,11 +25,15 @@ _MAA_STATES = {10000: "failed", 10001: "started", 10002: "completed", 10004: "st
 _MAA_FACILITIES = "Mfg Trade Power Control Reception Office Dorm Processing Training".split()
 
 
-def _maa_event(code, raw):
+def _maa_event(code, raw, guard_shifts=False):
     """Log bounded summaries and return any observed in-game failure."""
     if code in (0, 1, 3) or code in _MAA_STATES:
         print("MaaCore event", code)
-    if code not in _MAA_STATES and code not in (20002, 20003):
+    if (
+        code not in _MAA_STATES
+        and code not in (20002, 20003)
+        and not (guard_shifts and code == 20001)
+    ):
         return
     try:
         event = json.loads(raw)
@@ -46,7 +50,15 @@ def _maa_event(code, raw):
     data = event.get("details")
     if not isinstance(data, dict):
         return
-    if code == 20002:
+    if code == 20001:
+        if (
+            chain == "Infrast"
+            and event.get("subtask") == "ProcessTask"
+            and data.get("task") == "InfrastDormDoubleConfirmButton"
+        ):
+            print("MaaCore Infrast blocked a second confirmation due to a staffing conflict")
+            return "A staffing conflict stopped the shift change. Check the base before continuing"
+    elif code == 20002:
         sub = event.get("subtask")
         if chain == "Fight" and sub == "ProcessTask":
             task = data.get("task")
@@ -169,6 +181,17 @@ def _pc_rules(cfg, job, version):
         # If recognition still fails, don't fall back to changing the theme.
         rules["InfrastDefault"] = {"roi": [880, 520, 300, 200]}
         rules["Infrast-Entry"] = {"onErrorNext": []}
+        # The overlay is shared across the queue. Leave custom plans alone.
+        if all(
+            t.get("params", {}).get("mode") == 0 for t in job["tasks"] if t["type"] == "Infrast"
+        ):
+            # Do not allow the core to move operators away from earlier rooms.
+            # Give the callback time to abort before the next room is entered.
+            rules["InfrastDormDoubleConfirmButton"] = {
+                "action": "DoNothing",
+                "next": [],
+                "postDelay": 1500,
+            }
     return rules
 
 
@@ -225,12 +248,16 @@ def _classic(cfg, job, stack):
 
     failures = []
     completed = threading.Event()
+    guard_shifts = False
+    conflict = threading.Event()
 
     @callback
     def event(code, details, _):
-        reason = _maa_event(code, details)
+        reason = _maa_event(code, details, guard_shifts)
         if reason:
             failures.append(reason)
+            if code == 20001:
+                conflict.set()
         if code in (0, 1, 10000, 10004):
             failures.append("MaaCore did not report success")
         if code == 3:
@@ -247,6 +274,7 @@ def _classic(cfg, job, stack):
     if not load(os.fsencode(resources)):
         raise RuntimeError("MaaCore resources")
     if rules := _pc_rules(cfg, job, version):
+        guard_shifts = "InfrastDormDoubleConfirmButton" in rules
         overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         (overlay / "resource").mkdir()
         if "InfrastDefault" in rules:
@@ -316,6 +344,8 @@ def _classic(cfg, job, stack):
             if not start(instance):
                 raise RuntimeError("MaaCore start")
             while running(instance):
+                if conflict.is_set():
+                    raise RuntimeError(failures[-1])
                 if bridge and bridge.error:
                     raise RuntimeError("window bridge failed") from bridge.error
                 time.sleep(0.2)

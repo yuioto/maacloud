@@ -110,6 +110,23 @@ class ClassicEvents(unittest.TestCase):
 
 
 class PcRules(unittest.TestCase):
+    def test_stop_before_confirmation_only_for_automatic_desktop_shifts(self):
+        cfg = {"maa_backend": "rrwl"}
+        job = {"engine": "maa", "tasks": [{"type": "Infrast", "params": {"mode": 0}}]}
+        button = "InfrastDormDoubleConfirmButton"
+        version = "v6.17.5"
+        rule = _pc_rules(cfg, job, version)[button]
+        self.assertEqual((rule["action"], rule["next"]), ("DoNothing", []))
+        event = {"taskchain": "Infrast", "subtask": "ProcessTask", "details": {"task": button}}
+        with redirect_stdout(io.StringIO()):
+            self.assertIn("staffing conflict", _maa_event(20001, json.dumps(event), True))
+            self.assertIsNone(_maa_event(20001, json.dumps(event)))
+            event["taskchain"] = "Custom"
+            self.assertIsNone(_maa_event(20001, json.dumps(event), True))
+        self.assertNotIn(button, _pc_rules({"maa_backend": "adb"}, job, version))
+        job["tasks"].append({"type": "Infrast", "params": {"mode": 10000}})
+        self.assertNotIn(button, _pc_rules(cfg, job, version))
+
     @unittest.skipUnless(Image, "Pillow required")
     def test_sort_template_is_temporary_and_preserves_custom_installations(self):
         with tempfile.TemporaryDirectory() as tmp:
