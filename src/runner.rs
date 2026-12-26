@@ -494,6 +494,7 @@ impl Runner {
                 self.template(req)
             }
             "catalog" => self.catalog(None),
+            "wake" => Ok(json!({"awake":true})),
             "acknowledge" => self.acknowledge(field(req, "id")?),
             "start" => {
                 ensure!(!self.busy(), "instance busy");

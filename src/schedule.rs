@@ -7,6 +7,15 @@ use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+pub(crate) fn next_due(db: &rusqlite::Connection) -> Result<Option<u64>> {
+    let due: Option<i64> = db.query_one(
+        "SELECT min(next) FROM schedules WHERE remaining>0 AND paused=0",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(due.map(u64::try_from).transpose()?)
+}
+
 impl Runner {
     pub(crate) fn schedule(&self, req: &Value) -> Result<Value> {
         let db = &self.db;

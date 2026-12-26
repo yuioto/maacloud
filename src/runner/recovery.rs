@@ -215,6 +215,13 @@ impl Recovery {
 }
 
 impl super::Runner {
+    pub(crate) fn awaiting_recovery(&self) -> bool {
+        self.recovery
+            .as_ref()
+            .and_then(|r| r.frame.as_ref())
+            .is_some_and(|frame| frame.taken.elapsed() < Duration::from_secs(30))
+    }
+
     pub(crate) fn invalidate_observation(&mut self) {
         if let Some(recovery) = &mut self.recovery {
             recovery.frame = None;

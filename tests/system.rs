@@ -14,6 +14,8 @@ mod desktop;
 mod dir;
 #[path = "system/engines.rs"]
 mod engines;
+#[path = "system/fleet.rs"]
+mod fleet;
 #[path = "system/hosted.rs"]
 mod hosted;
 #[path = "system/installed.rs"]

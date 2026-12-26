@@ -7,9 +7,32 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
-use std::{fs::File, path::Path, time::Duration};
+use std::{
+    fs::File,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 pub fn run(url: &str, profile: &Path) -> Result<()> {
+    managed(url, profile, None, None)
+}
+
+pub fn managed(
+    url: &str,
+    profile: &Path,
+    idle_seconds: Option<u64>,
+    parent: Option<i32>,
+) -> Result<()> {
+    use rustix::process::{Pid, getppid};
+    anyhow::ensure!(
+        idle_seconds.is_none_or(|n| (1..=86400).contains(&n)),
+        "idle timeout must be 1 to 86400 seconds"
+    );
+    let parent = parent
+        .map(|pid| Pid::from_raw(pid).context("invalid fleet parent"))
+        .transpose()?;
+    let orphaned = || parent.is_some() && getppid() != parent;
+    anyhow::ensure!(!orphaned(), "fleet supervisor exited");
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -48,13 +71,26 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
     eprintln!("Agent {} ready", link.keys.node);
     let mut backoff = 1;
     let mut pending: Option<(u64, Vec<u8>)> = None;
+    let mut last_active = Instant::now();
+    let stopping = || stop.load(Ordering::Relaxed) || orphaned();
     loop {
-        if stop.load(Ordering::Relaxed) {
+        let draining = stopping();
+        if draining && parent.is_none() {
             return Ok(());
         }
-        runner.due()?;
-        if let Some(model) = &mut local {
-            model.tick(&mut runner)?;
+        if draining {
+            runner.tick()?;
+        } else {
+            runner.due()?;
+            if let Some(model) = &mut local {
+                model.tick(&mut runner)?;
+            }
+        }
+        let occupied = runner.busy() || runner.session.is_some();
+        let held =
+            occupied || runner.awaiting_recovery() || local.as_ref().is_some_and(|m| m.busy());
+        if held {
+            last_active = Instant::now();
         }
         if let Some((expires, ref reply)) = pending {
             if now()? >= expires || link.post("reply", reply).is_ok() {
@@ -63,6 +99,13 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             }
+        }
+        if draining {
+            if !occupied {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
         }
         // A single routing bit avoids waking sleeping nodes to check for incidents.
         let hint: &[u8] = if responder && local.is_none() && runner.needs_response()? {
@@ -78,8 +121,8 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             Err(e) => {
                 eprintln!("relay unavailable ({e}); retry in {backoff}s");
                 for _ in 0..backoff * 5 {
-                    if stop.load(Ordering::Relaxed) {
-                        return Ok(());
+                    if stopping() {
+                        break;
                     }
                     std::thread::sleep(Duration::from_millis(200));
                     runner.due()?;
@@ -92,6 +135,32 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             }
         };
         if wire.is_empty() {
+            if let Some(idle) = idle_seconds
+                && !held
+                && !stopping()
+                && last_active.elapsed() >= Duration::from_secs(idle)
+            {
+                let next = crate::schedule::next_due(&runner.db)?;
+                let margin = if parent.is_some() { 5 } else { 30 };
+                let soon = now()?.saturating_add(margin + 1);
+                if next.is_none_or(|due| due > soon) {
+                    // A host supervisor reads its private schedule locally.
+                    // A separate cloud scaler needs one routing deadline.
+                    let wake = if parent.is_some() {
+                        0
+                    } else {
+                        next.map_or(0, |v| v - margin)
+                    };
+                    if link
+                        .post("sleep", &wake.to_be_bytes())
+                        .is_ok_and(|v| v == b"1")
+                    {
+                        eprintln!("Agent {} idle", link.keys.node);
+                        return Ok(());
+                    }
+                    last_active = Instant::now();
+                }
+            }
             std::thread::sleep(Duration::from_millis(400));
             continue;
         }
@@ -116,21 +185,30 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
         };
         let action = serde_json::from_slice::<Value>(&input)
             .map_err(Into::into)
-            .and_then(|req| match role {
-                "client" if req["action"] == "status" => {
-                    let mut status = runner.execute(&req)?;
-                    status["local_model"] =
-                        json!(
-                            local
-                                .as_ref()
-                                .map(|m| if m.busy() { "thinking" } else { "ready" })
-                        );
-                    status["delegates"] =
-                        json!(delegates.iter().map(|(role, _)| role).collect::<Vec<_>>());
-                    Ok(status)
+            .and_then(|req| {
+                // Passive console refreshes must not pin an idle cloud seat.
+                if !matches!(
+                    req["action"].as_str(),
+                    Some("status" | "overview" | "incident")
+                ) {
+                    last_active = Instant::now();
                 }
-                "client" => runner.execute(&req),
-                _ => runner.delegated(role, &req),
+                match role {
+                    "client" if req["action"] == "status" => {
+                        let mut status = runner.execute(&req)?;
+                        status["elastic"] = json!(idle_seconds.is_some());
+                        status["local_model"] = json!(local.as_ref().map(|m| if m.busy() {
+                            "thinking"
+                        } else {
+                            "ready"
+                        }));
+                        status["delegates"] =
+                            json!(delegates.iter().map(|(role, _)| role).collect::<Vec<_>>());
+                        Ok(status)
+                    }
+                    "client" => runner.execute(&req),
+                    _ => runner.delegated(role, &req),
+                }
             });
         let result = match action {
             Ok(data) => json!({"ok":true,"data":data}),
