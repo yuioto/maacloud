@@ -72,3 +72,117 @@ fn worker_registers_a_wake_after_work_and_never_shares_packet_access() -> Result
     assert_eq!(node.status()?["runs"][0]["state"], "succeeded");
     Ok(())
 }
+
+fn host(root: &std::path::Path, url: &str, config: serde_json::Value) -> Result<Process> {
+    let file = root.join("fleet.json");
+    std::fs::write(&file, config.to_string())?;
+    Process::start(
+        Command::new(exe())
+            .arg("fleet")
+            .arg(url)
+            .arg(root.join("agent"))
+            .arg(file),
+    )
+}
+
+fn active(dir: &std::path::Path) -> Result<bool> {
+    let lock = dir.join("agent.lock");
+    if !lock.try_exists()? {
+        return Ok(false);
+    }
+    let file = std::fs::File::open(lock)?;
+    Ok(matches!(
+        file.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ))
+}
+
+#[test]
+#[ignore = "starts several temporary workers on localhost"]
+fn fixed_plus_elastic_respects_capacity_and_reuses_state() -> Result<()> {
+    use super::service::provision;
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let owner = Node::new(root, "fixed")?;
+    let a = provision(root, "a")?;
+    let b = provision(root, "b")?;
+    let config = json!({"fixed":["fixed"],"elastic":["a","b"],"max_running":2,"idle_seconds":1,"poll_seconds":1});
+    let mut supervisor = host(root, &owner.url(), config.clone())?;
+    supervisor.line("Fleet ready")?;
+    supervisor.line("Agent fixed ready")?;
+    assert!(!host(root, &owner.url(), config)?.wait(4)?.success());
+    assert!(!active(&a)? && !active(&b)? && active(&owner.local)?);
+    let link = |name: &str| {
+        Link::new(
+            &owner.url(),
+            &root.join("client").join(format!("{name}.secret.json")),
+            "client",
+        )
+    };
+    let first = link("a")?;
+    let second = link("b")?;
+    let started = first.call(&json!({"action":"start","engine":"mock","seconds":3.5}))?;
+    assert_eq!(started["ok"], true);
+    let other = std::thread::spawn(move || second.call(&json!({"action":"status"})));
+    until(12, || {
+        assert!(active(&owner.local)?);
+        assert!(!(active(&a)? && active(&b)?), "exceeded capacity");
+        Ok(other.is_finished().then_some(()))
+    })?;
+    let other = other.join().unwrap()?;
+    assert_eq!(other["data"]["elastic"], true);
+    assert_eq!(other["data"]["runs"], json!([]));
+    assert_eq!(first.post("seen", &[])?, b"0");
+    until(5, || Ok((!active(&b)?).then_some(())))?;
+    assert_eq!(owner.status()?["elastic"], false);
+    let state = first.call(&json!({"action":"status"}))?;
+    assert_eq!(state["data"]["runs"][0]["id"], started["data"]["id"]);
+    assert_eq!(state["data"]["runs"][0]["state"], "succeeded");
+    assert_eq!(state["data"]["runs"].as_array().unwrap().len(), 1);
+    supervisor.stop()?;
+    until(4, || {
+        Ok((!active(&owner.local)? && !active(&a)? && !active(&b)?).then_some(()))
+    })?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "starts an isolated host fleet and interrupts its relay"]
+fn sleeping_schedule_wakes_while_relay_is_down() -> Result<()> {
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let mut node = Node::new(root, "sleepy")?;
+    let supervisor = host(
+        root,
+        &node.url(),
+        json!({
+            "elastic":["sleepy"],"idle_seconds":1,"poll_seconds":1
+        }),
+    )?;
+    supervisor.line("Fleet ready")?;
+    let due = now()? + 11;
+    node.call(json!({"action":"schedule","first":due,"job":{"action":"start","engine":"mock","seconds":0}}))?;
+    until(5, || Ok((!active(&node.local)?).then_some(())))?;
+    let relay = rusqlite::Connection::open(root.join("relay/relay.sqlite"))?;
+    let wake: i64 = relay.query_one("SELECT wake FROM nodes WHERE node='sleepy'", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(wake, 0, "host leaked the private schedule");
+    drop(relay);
+    node.relay.stop()?;
+    until(12, || Ok(active(&node.local)?.then_some(())))?;
+    let db = rusqlite::Connection::open(node.local.join("jobs.sqlite"))?;
+    until(12, || {
+        let n: i64 = db.query_one(
+            "SELECT count(*) FROM runs WHERE state='succeeded'",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok((n == 1).then_some(()))
+    })?;
+    node.restart_relay(root)?;
+    let status = node.status()?;
+    assert_eq!(status["plans"][0]["remaining"], 0);
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    Ok(())
+}
