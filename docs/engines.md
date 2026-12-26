@@ -52,12 +52,31 @@ maacloud setup state local --maa /opt/maa \
   --rrwl "$XDG_RUNTIME_DIR/rrwl-play/control.sock" --game ./game.json
 ```
 
-On an existing node, set `"game_profile":"/absolute/path/game.json"` in `local.json` and restart the Agent. The launch file can be up to 64 KiB. Only `program` is required. Arguments pass directly to the program without shell expansion. The file authorizes program execution, so restrict local read and write access and keep account credentials out of it. Third-party launchers can use [game-launcher](../crates/game-launcher/) directly.
+On an existing node, set `"game_profile":"/absolute/path/game.json"` in `local.json` and restart the Agent. The launch file can be up to 64 KiB. Only `program` is required. Arguments pass directly to the program without shell expansion. If you use a compatibility layer, reuse the foreground command, working directory, and environment you have verified locally. Put each argument in a separate entry in `args`. The file authorizes program execution, so restrict local read and write access and keep account credentials out of it. Third-party launchers can use [game-launcher](../crates/game-launcher/) directly.
 
 - **rrwl** requires a dedicated fullscreen instance that reports `window_count` and `next_window_id` in `/output/info`. The node sets `RRWL_SOCKET` in the launch environment to the control socket path. Specifying `--window` pins the window ID. If omitted, the node initially reuses window 1 and follows a new ID only when launching on demand on an empty display. It refuses to switch when other windows are present. If an external window with a higher ID survives a node restart, verify it locally and bind it explicitly.
 - **X11** uses an existing client or foreground launcher as `program`. Specify `--x11 'Full window title' --input --game ./game.json`. The node uses its existing DISPLAY and XAUTHORITY without pinning a window ID or PID. Even a hidden window with the same title blocks a duplicate launch. The node sends input only when it can identify a unique match.
 - **Lifecycle** Bind both engines to the same window if they share a launch configuration. The node launches the game on demand only when an authorized, non-mock task starts. Checking resources, saving templates, creating schedules, and viewing never launch the game. Stopping a task leaves the game running. On a normal shutdown, the node stops the foreground process it launched. Existing windows remain under external control. Use a foreground program that stays running. Avoid launchers that immediately exit after spawning a background process.
 - **Login and updates** Handle game login, updates, voice selection, and platform pop-ups locally. A ready window only confirms that the node can capture frames. First verify that your actual configuration reaches an interactive screen with the account signed in.
+
+### CloudWeb browser instances
+
+Web clients can use rrwl, an installed browser, and a PI custom controller. Adapt the following local launch configuration for the node's `--game` option by replacing the executable, dedicated profile directory, and page path. Give each instance its own browser profile so the browser on your personal desktop does not handle the request.
+
+```json
+{
+  "program": "/usr/bin/google-chrome-stable",
+  "args": [
+    "--ozone-platform=wayland",
+    "--no-first-run",
+    "--disable-sync",
+    "--user-data-dir=/home/games/profiles/web-01",
+    "--app=file:///opt/games/web/index.html"
+  ]
+}
+```
+
+The node captures and controls only this display. The page URL and launch arguments come from a local file. Have the PI task look for a sign that the page is ready before clicking to avoid interacting with the browser's startup screen. The [isolated browser test](../tests/launch/cloudweb.rs) verifies this setup with a local page. It does not use any cloud gaming provider's account, login, or payment APIs.
 
 ## Wait for the device after boot
 
@@ -208,7 +227,7 @@ When using the repository's test project, adjust the paths for your system. The 
 }
 ```
 
-With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl defaults to Pixman, which suits applications that support wl_shm. The platform does not automatically start containers or browsers or sign in to games.
+With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl defaults to Pixman, which suits applications that support wl_shm. Manage containers and game login locally.
 
 ### Dedicated GPU display
 

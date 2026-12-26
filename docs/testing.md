@@ -22,6 +22,7 @@ export RRWL_BIN="$PWD/../rrwl/target/release/rrwl"
 export MAA_ROOT=/opt/maa
 export MAAEND_ROOT=/opt/MaaEnd
 export MAAFW_BINARY_PATH="$MAAEND_ROOT/maafw"
+export CHROME=/usr/bin/google-chrome-stable
 cargo test --locked --release --test native -- --include-ignored
 cargo test --locked --release --lib native::classic::guard_tests -- --ignored
 cargo test --locked --release --test launch -- --ignored
@@ -31,6 +32,7 @@ cargo test --locked --release --test launch -- --ignored
 - `guard_tests` runs real MaaCore in separate processes with synthetic frames. It covers a scale mismatch, the home screen appearing after an announcement clears, a staffing conflict, an Auto Deploy error, and defeat. All five cases stop before sending a click. The defeat case directly exercises the logic that runs after detection.
 - Another `guard_tests` case replays 1-7 from the Episode 1 map, skipping navigation to the map and the battle wait. After the Auto Deploy click, the test returns one more frame with the box unchecked. The engine may proceed to squad selection only once the check mark appears. The test verifies input order, actual settlement callbacks, and the number of times the engine exits the results screen. It uses no account and provides no evidence of a real stage clear or item drops.
 - `launch` uses temporary keys and signed tasks to control Zenity on a dedicated fullscreen rrwl display. The native Wayland and `rrwl run` cases clear PATH. The case where both engines share Xwayland puts only Xwayland and xkbcomp on PATH. The tests verify that checks, mock tasks, and invalid tasks never launch the program, two valid tasks reuse the same window, the node follows a new ID after the window closes, and the node stops its own foreground program on exit.
+- The Xwayland case also sends a signed one-time schedule after closing the window, stops the coordinator, and verifies that the node independently opens a new window and completes the task. The CloudWeb case requires Chrome. It loads a local page with a temporary profile, uses PI to detect a color and click, then checks the actual browser title for a change.
 
 ## Optional system and browser tests
 
