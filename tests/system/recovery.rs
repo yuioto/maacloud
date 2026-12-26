@@ -98,3 +98,103 @@ fn visual_handoff_is_bound_to_fresh_pixels_and_one_approved_target() -> Result<(
     assert_eq!(inputs, vec!["-s fixture shell input tap 570 240"]);
     Ok(())
 }
+
+fn model_handoff(local: bool) -> Result<()> {
+    use super::service::{Process, exe, until};
+    use anyhow::Context;
+    use std::{process::Command, time::Duration};
+    use tiny_http::{Response, Server};
+
+    let temp = crate::dir::private()?;
+    let root = temp.path();
+    let mut node = Node::new(root, "private-seat")?;
+    let role = if local { "local" } else { "responder" };
+    let server = Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!("{e}"))?;
+    let model = root.join("model.json");
+    fs::write(
+        &model,
+        json!({"endpoint":format!("http://{}/v1/chat/completions",server.server_addr()),
+        "model":"fixture","vision":true})
+        .to_string(),
+    )?;
+    let mut cfg = configure(&node.local, &[role])?;
+    if local {
+        cfg["local_model"] = json!(model);
+    } else {
+        grant(root, "private-seat", "responder")?;
+    }
+    fs::write(node.local.join("local.json"), cfg.to_string())?;
+    let _agent = node.start()?;
+    let mut service = if local {
+        node.call(
+            json!({"action":"schedule","first":maacloud::identity::now()?+3,"job":{
+            "action":"start","engine":"maafw","tasks":[{"name":"Blocked"}]}}),
+        )?;
+        node.relay.stop()?;
+        None
+    } else {
+        fail(&node)?;
+        let profile = root.join("responder/private-seat.secret.json");
+        let link = Link::new(&node.url(), &profile, "responder")?;
+        until(5, || {
+            Ok((link.post("attention", &[])? == b"1").then_some(()))
+        })?;
+        Some(Process::start(
+            Command::new(exe())
+                .arg("respond")
+                .arg(node.url())
+                .arg(profile)
+                .arg(&model)
+                .arg("--once"),
+        )?)
+    };
+    let mut req = server
+        .recv_timeout(Duration::from_secs(16))?
+        .context("missing visual model call")?;
+    let body: Value = serde_json::from_reader(req.as_reader())?;
+    let content = &body["messages"][1]["content"];
+    let description: Value = serde_json::from_str(content[0]["text"].as_str().unwrap())?;
+    assert_eq!(
+        description,
+        json!({"engine":"maafw","phase":"pipeline","kind":"failed",
+        "buttons":{"dismiss":[70,40]},"size":[280,200],"choices":["review","tap_dismiss"]})
+    );
+    assert!(
+        content[1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    assert!(!body.to_string().contains("private-seat"));
+    req.respond(Response::from_string(
+        json!({"choices":[{"message":{"content":"tap_dismiss"}}]}).to_string(),
+    ))?;
+    if let Some(process) = &mut service {
+        assert!(process.wait(10)?.success());
+    } else {
+        // The relay stays down through the failure, model call and gesture.
+        until(8, || {
+            Ok((!node.local.join("after.png").exists()).then_some(()))
+        })?;
+        node.restart_relay(root)?;
+    }
+    let incident = node.status()?["incidents"][0].take();
+    assert_eq!(incident["actor"], role);
+    assert_eq!(incident["decision"], "recover");
+    assert_eq!(incident["outcome"], "verified");
+    assert_eq!(incident["observations"], 1);
+    assert!(server.try_recv()?.is_none());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a loopback model fixture, fake ADB and installed MaaFramework"]
+fn control_plane_can_recover_an_opted_in_crop() -> Result<()> {
+    model_handoff(false)
+}
+
+#[test]
+#[ignore = "requires a loopback model fixture, fake ADB and installed MaaFramework"]
+fn local_recovery_works_during_a_relay_outage() -> Result<()> {
+    model_handoff(true)
+}
