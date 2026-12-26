@@ -4,6 +4,7 @@ import os
 import socket
 import struct
 import threading
+import time
 from contextlib import suppress
 
 
@@ -144,6 +145,16 @@ class PlayTools:
         if self.display.motion(x, y) is False:
             raise RuntimeError("window motion failed")
         if phase != 1:
+            # A desktop game can poll the pointer once per frame. PlayTools
+            # may deliver down and up in the same TCP read.
+            if phase == 0:
+                time.sleep(0.045)
+            else:
+                remaining = self.release_after - time.monotonic()
+                if remaining > 0:
+                    time.sleep(remaining)
             self.pressed = phase == 0
             if self.display.press("button", 272, self.pressed) is False:
                 raise RuntimeError("window button failed")
+            if self.pressed:
+                self.release_after = time.monotonic() + 0.075

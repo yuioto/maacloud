@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 from contextlib import contextmanager
+from unittest.mock import Mock, patch
 
 from workers.playtools import PlayTools
 
@@ -45,6 +46,27 @@ def client(address):
 
 def touch(phase, x=0):
     return struct.pack("!H4sBHH", 9, b"TUCH", phase, x, 0)
+
+
+class DesktopTiming(unittest.TestCase):
+    @patch("workers.playtools.time")
+    def test_tap_spans_frames_without_stretching_swipes(self, clock):
+        device = Mock()
+        bridge = PlayTools(device)
+        bridge.width, bridge.height = 1280, 720
+        clock.monotonic.side_effect = [0, 0.015, 1, 1.4]
+        bridge._touch(0, 200, 200)
+        bridge._touch(3, 200, 200)
+        pauses = [args[0][0] for args in clock.sleep.call_args_list]
+        self.assertEqual(len(pauses), 2)
+        self.assertGreater(pauses[0], 0)
+        self.assertAlmostEqual(pauses[1], 0.06)
+        bridge._touch(0, 400, 200)
+        clock.sleep.reset_mock()
+        bridge._touch(1, 310, 200)
+        bridge._touch(3, 200, 200)
+        clock.sleep.assert_not_called()
+        self.assertEqual(device.press.call_count, 4)
 
 
 @unittest.skipUnless(sys.platform == "linux" and np is not None, "Linux and NumPy required")
