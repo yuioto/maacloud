@@ -205,7 +205,9 @@ fn exercise(mode: Mode) -> Result<()> {
             Ok(pixels.status.success()
                 && pixels
                     .stdout
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .step_by(997)
                     .any(|px| px[0] > 120 && px[1] > 120))
         })?;
