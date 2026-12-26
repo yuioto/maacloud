@@ -1,6 +1,8 @@
 //! Run a single local MaaCore worker, one confirmed action at a time.
 mod api;
 mod events;
+#[cfg(test)]
+mod guard_tests;
 mod rules;
 mod staffing;
 mod vision;
@@ -63,6 +65,10 @@ fn prepare_window(bridge: &Bridge, root: &Path, tasks: &[Value]) -> Result<()> {
 }
 
 pub fn run(cfg: &Value, job: &Value) -> Result<()> {
+    run_with(cfg, job, rules::build)
+}
+
+fn run_with(cfg: &Value, job: &Value, build_rules: impl FnOnce(&[Value]) -> Value) -> Result<()> {
     let tasks = checked_tasks(cfg, job)?;
     let inspect = tasks.is_empty();
     let root =
@@ -79,7 +85,7 @@ pub fn run(cfg: &Value, job: &Value) -> Result<()> {
     api.set_user_dir(&env::current_dir()?)?;
     api.load(&resources)?;
     let pc = rules::enabled(cfg, version);
-    let rules = if pc { rules::build(tasks) } else { Value::Null };
+    let rules = if pc { build_rules(tasks) } else { Value::Null };
     let guard_rooms = rules.get("InfrastDormDoubleConfirmButton").is_some();
     let events = Events::new(rules.get("FightBegin").is_some(), guard_rooms);
     // Preserve both the overlay and the desktop connection through AsstDestroy
