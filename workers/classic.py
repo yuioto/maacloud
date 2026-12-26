@@ -9,6 +9,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+if __package__:  # The embedded worker already contains this module.
+    from .staffing import report_production
+
 if TYPE_CHECKING:
     from workers.display import Display
     from workers.playtools import PlayTools
@@ -468,8 +471,11 @@ def _classic(cfg, job, stack):
 
             if _pc_enabled(cfg, version) and (inspect or any(t["type"] != "Custom" for t in tasks)):
                 # Login notices can obscure the home screen until StartUp clears them.
-                if check_scale(view.capture()) is None and tasks and tasks[0]["type"] == "StartUp":
-                    bridge.check_frame = check_scale
+                if check_scale(view.capture()) is None:
+                    if inspect:
+                        report_production(view.capture)
+                    elif tasks[0]["type"] == "StartUp":
+                        bridge.check_frame = check_scale
             address = stack.enter_context(bridge)
             mode = "MacPlayTools"
             args = b"", address.encode(), b"MacBGR"
@@ -527,6 +533,9 @@ def _classic(cfg, job, stack):
                 if t["type"] == "StartUp":
                     raise RuntimeError("Startup failed. Check the login status and pop-ups. No further steps were sent")
                 raise RuntimeError(failures[0] if failures else "MaaCore did not report success")
+            if t["type"] == "Infrast" and pending_rooms is not None:
+                if not report_production(view.capture):
+                    print("MaaCore could not verify staffing. Check the production rooms")
     finally:
         if running(instance):
             stop(instance)

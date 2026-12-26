@@ -485,6 +485,8 @@ impl Runner {
                         "\n",
                         include_str!("../workers/playtools.py"),
                         "\n",
+                        include_str!("../workers/staffing.py"),
+                        "\n",
                         include_str!("../workers/classic.py"),
                         "\n",
                         include_str!("../workers/pi.py"),
