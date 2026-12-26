@@ -1,0 +1,41 @@
+use anyhow::{Result, bail};
+use maacloud::{
+    agent,
+    http::{Link, serve},
+    identity::provision,
+};
+use std::path::Path;
+const HELP: &str = "maacloud provision ROOT NODE
+maacloud serve RELAY_DIR [BIND]
+maacloud agent URL AGENT_PROFILE
+maacloud call URL CLIENT_PROFILE JSON
+maacloud seen URL CLIENT_PROFILE";
+fn main() -> Result<()> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let a = args.iter().map(String::as_str).collect::<Vec<_>>();
+    match a.as_slice() {
+        [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
+        ["provision", root, name] => provision(Path::new(root), name)?,
+        ["serve", root] => serve(Path::new(root), "127.0.0.1:8080")?,
+        ["serve", root, bind] => serve(Path::new(root), bind)?,
+        ["agent", url, path] => agent::run(url, Path::new(path))?,
+        ["call", url, path, raw] => {
+            let req = if *raw == "-" {
+                serde_json::from_reader(std::io::stdin())?
+            } else {
+                serde_json::from_str(raw)?
+            };
+            let result = Link::new(url, Path::new(path), "client")?.call(&req)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            if result["ok"] != true {
+                bail!("command rejected")
+            }
+        }
+        ["seen", url, path] => println!(
+            "{}",
+            String::from_utf8(Link::new(url, Path::new(path), "client")?.post("seen", &[])?)?
+        ),
+        _ => bail!("{HELP}"),
+    }
+    Ok(())
+}

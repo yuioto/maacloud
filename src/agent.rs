@@ -1,0 +1,75 @@
+use crate::{
+    http::Link,
+    identity::{now, read},
+    inbox::Inbox,
+    runner::Runner,
+    seal_result,
+};
+use anyhow::{Context, Result};
+use serde_json::{Value, json};
+use std::{fs::File, path::Path, time::Duration};
+
+pub fn run(url: &str, profile: &Path) -> Result<()> {
+    let link = Link::new(url, profile, "agent")?;
+    let dir = profile
+        .parent()
+        .context("profile path")?
+        .join(&link.keys.node);
+    std::fs::create_dir_all(&dir)?;
+    let lock = File::create(dir.join("agent.lock"))?;
+    lock.try_lock().context("agent already running")?;
+    let config = dir.join("local.json");
+    let cfg = if config.exists() {
+        read(&config)?
+    } else {
+        json!({})
+    };
+    let mut runner = Runner::load(&dir, cfg)?;
+    let mut inbox = Inbox::load(&dir.join("inbox.sqlite"))?;
+    eprintln!("Agent {} ready", link.keys.node);
+    let mut backoff = 1;
+    let mut pending: Option<(u64, Vec<u8>)> = None;
+    loop {
+        runner.tick()?;
+        if let Some((expires, ref reply)) = pending {
+            if now()? >= expires || link.post("reply", reply).is_ok() {
+                pending = None;
+            } else {
+                std::thread::sleep(Duration::from_millis(500));
+                continue;
+            }
+        }
+        let wire = match link.post("poll", &[]) {
+            Ok(v) => {
+                backoff = 1;
+                v
+            }
+            Err(e) => {
+                eprintln!("relay unavailable ({e}); retry in {backoff}s");
+                std::thread::sleep(Duration::from_secs(backoff));
+                backoff = (backoff * 2).min(8);
+                continue;
+            }
+        };
+        if wire.is_empty() {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        }
+        let Ok((ticket, input)) =
+            inbox.accept(&link.keys.verify, &link.keys.decrypt, now()?, &wire)
+        else {
+            eprintln!("discarded invalid or duplicate command");
+            continue;
+        };
+        let action = serde_json::from_slice::<Value>(&input)
+            .map_err(Into::into)
+            .and_then(|req| runner.execute(&req));
+        let result = match action {
+            Ok(data) => json!({"ok":true,"data":data}),
+            Err(e) => json!({"ok":false,"error":e.to_string()}),
+        };
+        let bytes = serde_json::to_vec(&result)?;
+        let reply = seal_result(&link.keys.sign, &link.keys.encrypt, ticket, &bytes)?;
+        pending = Some((ticket.expires, reply));
+    }
+}
