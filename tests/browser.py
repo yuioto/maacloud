@@ -196,7 +196,12 @@ def test(root):
             page.wait_for_selector('#runs .row:has-text("Completed")')
             commands = phone / "commands"
             assert "shell input tap 42 15" in commands.read_text()
-            page.click("#control")
+            # A task can finish between the last refresh and the user's click.
+            # A stale stop confirmation would be dismissed by the headless browser.
+            page.evaluate("""() => {
+                current={id:'already-finished'};
+                document.querySelector('#control').click();
+            }""")
             wait("document.querySelector('#video').videoWidth === 1280")
             wait("channel?.readyState === 'open'")
             page.locator("#video").click()

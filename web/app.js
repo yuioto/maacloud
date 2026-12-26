@@ -444,13 +444,22 @@ async function closePeer() {
 async function connect(control) {
   notice();
   if (peer) return;
-  const stop_run_id = control ? current?.id : undefined;
-  if (stop_run_id) {
-    if (!confirm('Stop the current task and take control? The task will stay stopped even if the connection fails.')) return;
-  }
   const pc = peer = new RTCPeerConnection({iceServers:ice});
-
   const node = selected;
+  let stop_run_id = control ? current?.id : undefined;
+  if (stop_run_id) {
+    mediaState(true,'Checking the running task…');
+    const status = await call({action:'status'},node);
+    if (pc!==peer) return;
+    const active = status.runs.find(run=>run.state==='running');
+    if (!active) {
+      current = stop_run_id = undefined;
+    } else if (active.id!==stop_run_id) {
+      throw Error('The active task changed. Check it before taking control again.');
+    } else if (!confirm('Stop the current task and take control? The task will stay stopped even if the connection fails.')) {
+      return closePeer();
+    }
+  }
   mediaState(true,'Exchanging encrypted signals…');
   pc.addTransceiver('video',{direction:'recvonly'});
   if (control) channel = pc.createDataChannel('input',{ordered:true});
