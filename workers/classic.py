@@ -25,7 +25,7 @@ _MAA_FACILITIES = "Mfg Trade Power Control Reception Office Dorm Processing Trai
 
 
 def _maa_event(code, raw):
-    """Log only fixed labels and bounded counters, never the raw callback."""
+    """Log bounded summaries and return any observed in-game failure."""
     if code in (0, 1, 3) or code in _MAA_STATES:
         print("MaaCore event", code)
     if code not in _MAA_STATES and code not in (20002, 20003):
@@ -47,11 +47,25 @@ def _maa_event(code, raw):
         return
     if code == 20002:
         sub = event.get("subtask")
-        if chain == "Fight" and sub == "ProcessTask" and data.get("task") == "StoneConfirm":
-            print("MaaCore Fight completed the Originium confirmation step")
+        if chain == "Fight" and sub == "ProcessTask":
+            task = data.get("task")
+            if task in ("FightMissionFailed", "FightMissionFailedAndStop"):
+                print("MaaCore Fight Battle failed")
+                return "Battle failed. Check Auto-Deploy and the battle log"
+            if task == "StoneConfirm":
+                print("MaaCore Fight completed the Originium confirmation step")
         facility = data.get("facility")
         if chain == "Infrast" and facility in _MAA_FACILITIES and sub == f"Infrast{facility}Task":
             print("MaaCore Infrast", facility, "completed the facility step")
+    elif chain == "Fight" and event.get("what") == "SanityBeforeStage":
+        current, limit = data.get("current_sanity"), data.get("max_sanity")
+        if (
+            type(current) is int
+            and type(limit) is int
+            and 0 <= current <= 9999
+            and 1 <= limit <= 999
+        ):
+            print(f"MaaCore Fight Sanity before battle {current}/{limit}")
     elif chain == "Fight" and event.get("what") == "UseMedicine":
         count = data.get("count")
         if type(count) is int and 0 < count <= 9999:
@@ -106,11 +120,13 @@ def _classic(cfg, job, stack):
 
     @callback
     def event(code, details, _):
+        reason = _maa_event(code, details)
+        if reason:
+            failures.append(reason)
         if code in (0, 1, 10000, 10004):
-            failures.append(code)
+            failures.append("MaaCore did not report success")
         if code == 3:
             completed.set()
-        _maa_event(code, details)
 
     print("MaaCore", api("GetVersion", text)().decode())
     if not api("SetUserDir", boolean, text)(os.fsencode(Path.cwd())):
@@ -188,7 +204,7 @@ def _classic(cfg, job, stack):
             if not completed.wait(timeout=2) or failures:
                 if batch[-1]["type"] == "StartUp":
                     raise RuntimeError("Startup failed. Check the login status and pop-ups. No further steps were sent")
-                raise RuntimeError("MaaCore did not report success")
+                raise RuntimeError(failures[0] if failures else "MaaCore did not report success")
     finally:
         if running(instance):
             stop(instance)
