@@ -45,6 +45,54 @@ fn routing_is_scoped_leased_and_expires() -> anyhow::Result<()> {
 }
 
 #[test]
+fn full_relay_only_recycles_retrieved_replies_for_the_same_node() -> anyhow::Result<()> {
+    let d = tempdir()?;
+    let dir = d.path();
+    let path = dir.join("q.db");
+    provision(dir, "A")?;
+    let client = Identity::load(&dir.join("client/A.secret.json"), "client")?;
+    let agent = Identity::load(&dir.join("agent/A.secret.json"), "agent")?;
+    let ticket = |n| Ticket {
+        id: [n; 16],
+        issued: 10,
+        expires: 70,
+    };
+    let command = |n| seal(&client.sign, &client.encrypt, ticket(n), b"status");
+    let id = |n| encode(ticket(n).id);
+    let first = command(0)?;
+    // An existing database has no record of whether old replies were read.
+    rusqlite::Connection::open(&path)?.execute_batch(
+        "CREATE TABLE packets(node TEXT,id TEXT,expires INTEGER,lease INTEGER DEFAULT 0,
+         command BLOB,reply BLOB,PRIMARY KEY(node,id));",
+    )?;
+    let mut q = Queue::load(&path)?;
+    q.exchange("A", "submit", &first, 10)?;
+    for n in 1..64 {
+        q.exchange("A", "submit", &command(n)?, 10)?;
+    }
+    let stop = seal(&client.sign, &client.encrypt, ticket(64), b"stop")?;
+    let reply = seal_result(&agent.sign, &agent.encrypt, ticket(1), b"ok")?;
+    assert_eq!(q.exchange("A", "poll", &[], 11)?, first);
+    q.exchange("A", "poll", &[], 11)?;
+    assert!(q.exchange("A", "result", id(1).as_bytes(), 11)?.is_empty());
+    q.exchange("A", "reply", &reply, 12)?;
+    assert!(q.exchange("B", "result", id(1).as_bytes(), 12)?.is_empty());
+    assert!(q.exchange("A", "submit", &stop, 12).is_err());
+    assert_eq!(q.exchange("A", "result", id(1).as_bytes(), 12)?, reply);
+    drop(q);
+    let mut q = Queue::load(&path)?;
+    // A duplicate submit must not evict any data, including itself.
+    assert!(q.exchange("A", "submit", &command(1)?, 13).is_err());
+    assert!(q.exchange("A", "submit", &first, 13).is_err());
+    assert_eq!(q.exchange("A", "result", id(1).as_bytes(), 13)?, reply);
+    q.exchange("A", "submit", &stop, 14)?;
+    assert!(q.exchange("A", "result", id(1).as_bytes(), 14)?.is_empty());
+    assert!(q.exchange("A", "submit", &command(65)?, 14).is_err());
+    assert_eq!(q.exchange("A", "poll", &[], 21)?, first);
+    Ok(())
+}
+
+#[test]
 fn offline_plan_claim_survives_restart() -> anyhow::Result<()> {
     let d = tempdir()?;
     let dir = d.path();
