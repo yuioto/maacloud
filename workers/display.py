@@ -5,8 +5,53 @@ import os
 import select
 import socket
 import struct
+import subprocess
 import time
 from pathlib import Path
+
+
+def wait_ready(cfg, kind, *, probe=False):
+    """Only wait before a task starts. Never replay a task after a failed action."""
+    seconds = cfg.get("wait_ready_seconds", 0)
+    if type(seconds) is not int or not 0 <= seconds <= 600:
+        raise ValueError("wait_ready_seconds must be 0–600")
+    if not seconds and not probe:
+        return
+    deadline = time.monotonic() + (seconds or 5)
+    print("waiting for", kind)
+    while True:
+        ready = False
+        try:
+            if kind == "adb":
+                # ADB can report 'device' while Android is still booting.
+                state = subprocess.run(
+                    [
+                        cfg.get("adb", "adb"),
+                        "-s",
+                        cfg["serial"],
+                        "shell",
+                        "getprop",
+                        "sys.boot_completed",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    timeout=max(0.01, min(4, deadline - time.monotonic())),
+                )
+                ready = state.returncode == 0 and state.stdout.strip() == b"1"
+            elif kind == "rrwl":
+                ready = json.loads(Display(cfg).request("info"))["mapped"] is True
+            else:
+                raise ValueError("unknown readiness target")
+        except (OSError, subprocess.TimeoutExpired, RuntimeError):
+            pass
+        if ready:
+            print(kind, "ready")
+            return
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RuntimeError(kind + " not ready, check the local device binding")
+        time.sleep(min(1, left))
 
 
 class Display:

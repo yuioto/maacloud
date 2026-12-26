@@ -155,6 +155,12 @@ pub(crate) fn job_label(job: &Value) -> String {
 impl Runner {
     pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
         ensure!(cfg.is_object(), "local.json must be an object");
+        if let Some(wait) = cfg.get("wait_ready_seconds") {
+            ensure!(
+                wait.as_u64().is_some_and(|v| v <= 600),
+                "wait_ready_seconds must be an integer from 0 to 600"
+            );
+        }
         if cfg["maa"].is_string() {
             if cfg.get("maa_tasks").is_none() {
                 cfg["maa_tasks"] = json!([
@@ -317,6 +323,14 @@ impl Runner {
             engine
         };
         match target {
+            "adb" if inspect => ensure!(
+                self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
+                "Set the ADB serial in local.json on the node first"
+            ),
+            "rrwl" if inspect => ensure!(
+                self.cfg["backend"] == "rrwl" || self.cfg["video"] == "rrwl",
+                "rrwl is disabled on this node"
+            ),
             "maa" => ensure!(self.cfg["maa"].is_string(), "MaaCore installation directory is not set"),
             "maafw" => ensure!(
                 self.cfg["project"].is_string() && self.cfg["controller"].is_string(),
@@ -447,6 +461,7 @@ impl Runner {
                     "runs":rows,"busy":self.busy(),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,
+                    "rrwl":self.cfg["backend"]=="rrwl" || self.cfg["video"]=="rrwl",
                     "maa_tasks": self.cfg["maa_tasks"],
                     "controller":self.cfg["controller"],"adb":self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty())
                 }))

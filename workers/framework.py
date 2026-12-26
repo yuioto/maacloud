@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
-    from workers.display import Display, rrwl_controller
+    from workers.display import Display, rrwl_controller, wait_ready
     from workers.pi import active, checkbox_values, manifest, named, task_plan
 
 import json
@@ -110,6 +110,11 @@ def framework(cfg, job):
         print("resources ready")
         return
     selected, plan = task_plan(pi, controller, resource, job)
+    use_rrwl = cfg.get("backend") == "rrwl" or ctrl["type"] == "RRWL"
+    if use_rrwl:
+        wait_ready(cfg, "rrwl")
+    elif ctrl["type"] == "Adb":
+        wait_ready(cfg, "adb")
     selection = job.get("pretask", {})
     if "pretask" in selected:
         selection = {
@@ -117,7 +122,7 @@ def framework(cfg, job):
         }
     prepare(root, pi, cfg, controller, resource, selection)
     display = None
-    if cfg.get("backend") == "rrwl" or ctrl["type"] == "RRWL":
+    if use_rrwl:
         display = Display(cfg)
         device = rrwl_controller(display)
     elif ctrl["type"] == "Adb":
