@@ -11,13 +11,27 @@ use std::{
 };
 
 pub struct Worker {
-    child: Child,
+    child: Option<Child>,
+    timer: Option<(std::time::Instant, File)>,
     pub id: String,
 }
 impl Worker {
     pub fn launch(dir: &Path, script: &str, cfg: &Value, job: &Value) -> Result<Self> {
         let id = encode(random::<16>()?);
         let file = File::create_new(dir.join(format!("{id}.log")))?;
+        if job["engine"] == "mock" && job["action"] == "start" {
+            let seconds = job["seconds"].as_f64().unwrap_or(1.);
+            ensure!((0.0..=300.).contains(&seconds), "duration must be 0–300");
+            writeln!(&file, "started {id}")?;
+            return Ok(Self {
+                child: None,
+                timer: Some((
+                    std::time::Instant::now() + Duration::from_secs_f64(seconds),
+                    file,
+                )),
+                id,
+            });
+        }
         let mut command = Command::new(cfg["python"].as_str().unwrap_or("python3"));
         command
             .args(["-I", "-u", "-c", script])
@@ -31,11 +45,14 @@ impl Worker {
             command.process_group(0);
         }
         let mut worker = Self {
-            child: command.spawn()?,
+            child: Some(command.spawn()?),
+            timer: None,
             id,
         };
         worker
             .child
+            .as_mut()
+            .unwrap()
             .stdin
             .take()
             .unwrap()
@@ -45,16 +62,30 @@ impl Worker {
         Ok(worker)
     }
     pub fn done(&mut self) -> Result<Option<bool>> {
-        Ok(self.child.try_wait()?.map(|s| s.success()))
+        if let Some((until, file)) = &mut self.timer {
+            if *until > std::time::Instant::now() {
+                return Ok(None);
+            }
+            writeln!(file, "finished")?;
+            self.timer = None;
+        }
+        match &mut self.child {
+            Some(child) => Ok(child.try_wait()?.map(|s| s.success())),
+            None => Ok(Some(true)),
+        }
     }
     pub fn stop(&mut self) -> Result<()> {
+        if let Some((_, mut file)) = self.timer.take() {
+            writeln!(file, "cancelled")?;
+            return Ok(());
+        }
         if self.done()?.is_some() {
             return Ok(());
         }
         #[cfg(unix)]
         {
             use rustix::process::{Pid, Signal, kill_process_group};
-            if let Some(pid) = Pid::from_raw(self.child.id() as i32) {
+            if let Some(pid) = Pid::from_raw(self.child.as_ref().unwrap().id() as i32) {
                 let _ = kill_process_group(pid, Signal::TERM);
                 for _ in 0..20 {
                     if self.done()?.is_some() {
@@ -65,8 +96,9 @@ impl Worker {
                 let _ = kill_process_group(pid, Signal::KILL);
             }
         }
-        self.child.kill()?;
-        self.child.wait()?;
+        let child = self.child.as_mut().unwrap();
+        child.kill()?;
+        child.wait()?;
         Ok(())
     }
 }
