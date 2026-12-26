@@ -45,4 +45,4 @@ The current implementation is suitable for personal self-hosting trials on trust
 
 ## License
 
-The original platform code is dual-licensed under MIT or Apache-2.0. Dependencies and external projects retain their own licenses. The build compiles OpenH264 from source. Before redistributing binaries, read the [OpenH264 FAQ](https://www.openh264.org/faq.html) and check the applicable licensing terms. Follow the terms of use for your games and devices.
+The original platform code is dual-licensed under MIT or Apache-2.0. Dependencies and external projects retain their own licenses. The build compiles the [MaaFramework Rust bindings](https://github.com/MaaXYZ/maa-framework-rs) (LGPL-3.0) into the executable, which loads the engine dynamically at runtime. The video encoder uses OpenH264 built from source. Before redistributing binaries, read the [bindings license](https://github.com/MaaXYZ/maa-framework-rs/blob/main/LICENSE.md) and the [OpenH264 FAQ](https://www.openh264.org/faq.html) and check the applicable licensing terms. Follow the terms of use for your games and devices.
