@@ -279,6 +279,7 @@ impl Runner {
             db,
         };
         runner.prepare_assistant()?;
+        runner.check_probe()?;
         Ok(runner)
     }
     pub fn busy(&self) -> bool {

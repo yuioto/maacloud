@@ -22,6 +22,7 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
     let root = profile.parent().context("profile path")?;
     let dir = root.join(&link.keys.node);
     let delegates = Peer::delegates(root, &link.keys.node)?;
+    let responder = delegates.iter().any(|(role, _)| *role == "responder");
     std::fs::create_dir_all(&dir)?;
     let lock = File::create(dir.join("agent.lock"))?;
     lock.try_lock().context("agent already running")?;
@@ -59,7 +60,13 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
                 continue;
             }
         }
-        let wire = match link.post("poll", &[]) {
+        // A single routing bit avoids waking sleeping nodes to check for incidents.
+        let hint: &[u8] = if responder && runner.needs_response()? {
+            b"1"
+        } else {
+            &[]
+        };
+        let wire = match link.post("poll", hint) {
             Ok(v) => {
                 backoff = 1;
                 v

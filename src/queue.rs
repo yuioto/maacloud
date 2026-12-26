@@ -80,6 +80,9 @@ impl Queue {
         if !db.column_exists(None, "packets", "fetched")? {
             db.execute_batch("ALTER TABLE packets ADD COLUMN fetched INTEGER NOT NULL DEFAULT 0")?;
         }
+        if !db.column_exists(None, "nodes", "attention")? {
+            db.execute_batch("ALTER TABLE nodes ADD COLUMN attention INTEGER NOT NULL DEFAULT 0")?;
+        }
         Ok(Self(db))
     }
     pub fn exchange(&mut self, node: &str, op: &str, body: &[u8], now: i64) -> Result<Vec<u8>> {
@@ -113,10 +116,12 @@ impl Queue {
                 tx.commit()?;
             }
             "poll" => {
+                ensure!(body.is_empty() || body == b"1", "invalid hint");
                 db.execute(
-                    "INSERT INTO nodes VALUES(?,?) ON CONFLICT(node)
-                     DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
-                    params![node, now],
+                    "INSERT INTO nodes(node,seen,attention) VALUES(?,?,?) ON CONFLICT(node)
+                     DO UPDATE SET seen=excluded.seen,attention=excluded.attention
+                     WHERE seen<excluded.seen OR attention<>excluded.attention",
+                    params![node, now, !body.is_empty()],
                 )?;
                 result = db
                     .query_row(
@@ -149,6 +154,14 @@ impl Queue {
                     )
                     .optional()?
                     .unwrap_or_default()
+            }
+            "attention" => {
+                let pending: bool = db.query_one(
+                    "SELECT EXISTS(SELECT 1 FROM nodes WHERE node=? AND attention=1)",
+                    [node],
+                    |r| r.get(0),
+                )?;
+                result.push(if pending { b'1' } else { b'0' });
             }
             "seen" => {
                 let seen: i64 = db

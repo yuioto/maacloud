@@ -60,6 +60,8 @@ impl Runner {
         self.tick()?;
         let fields = req.as_object().map_or(0, |o| o.len());
         match (role, field(req, "action")?, fields) {
+            ("responder", "incident", 1) => self.incident(),
+            ("responder", "respond", 3) => self.respond(field(req, "id")?, field(req, "decision")?),
             ("assistant", "overview", 1) => self.overview(),
             ("assistant", "run_job", 3) => {
                 self.run_job(field(req, "name")?, field(req, "request_id")?)

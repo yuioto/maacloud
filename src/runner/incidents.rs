@@ -2,7 +2,11 @@
 use super::Runner;
 use anyhow::{Result, ensure};
 use rusqlite::Connection;
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
+
+#[cfg(test)]
+mod tests;
 
 pub(super) fn install(db: &Connection) -> Result<()> {
     // Record the transition in the transaction that changes the run. No
@@ -27,11 +31,105 @@ pub(super) fn install(db: &Connection) -> Result<()> {
         BEGIN
             INSERT INTO incidents(id,engine,kind,raised)
             VALUES(lower(hex(randomblob(16))),'schedule',NEW.last,unixepoch());
+        END;
+        CREATE TEMP TRIGGER owner_changed_plan AFTER UPDATE OF paused,next ON schedules
+        WHEN OLD.last=NEW.last
+        BEGIN
+            UPDATE incidents SET actor='owner',decision='managed',decided=unixepoch()
+            WHERE id=OLD.last AND decision IS NULL AND reviewed IS NULL
+               AND kind IN ('failed','start_failed');
         END;")?;
     Ok(())
 }
 
 impl Runner {
+    pub(crate) fn needs_response(&self) -> Result<bool> {
+        Ok(self.db.query_one(
+            "SELECT EXISTS(SELECT 1 FROM incidents WHERE reviewed IS NULL AND decision IS NULL)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    fn probe_job(&self) -> Value {
+        json!({"action":"start","engine":"inspect","target":self.cfg["incident_probe"],"timeout":15})
+    }
+
+    pub(super) fn check_probe(&self) -> Result<()> {
+        if let Some(target) = self.cfg.get("incident_probe") {
+            ensure!(
+                matches!(target.as_str(), Some("adb" | "rrwl")),
+                "incident_probe must be adb or rrwl"
+            );
+            self.validate_job(&self.probe_job(), true)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn incident(&self) -> Result<Value> {
+        let row=self.db.query_row(
+            "SELECT i.id,i.engine,i.kind,unixepoch()-i.raised BETWEEN 0 AND 300,
+                    EXISTS(SELECT 1 FROM schedules WHERE last=i.id AND remaining>0 AND paused=0),
+                    i.id=(SELECT id FROM runs ORDER BY rowid DESC LIMIT 1)
+             FROM incidents i WHERE reviewed IS NULL AND decision IS NULL ORDER BY i.rowid DESC LIMIT 1",
+            [],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,
+                      r.get::<_,bool>(3)?,r.get::<_,bool>(4)?,r.get::<_,Option<bool>>(5)?))).optional()?;
+        let Some((id, engine, kind, fresh, scheduled, latest)) = row else {
+            return Ok(Value::Null);
+        };
+        let mut choices = vec!["review"];
+        if fresh && matches!(kind.as_str(), "failed" | "start_failed") {
+            if scheduled {
+                choices.push("pause");
+            }
+            if latest == Some(true)
+                && engine != "inspect"
+                && self.cfg["incident_probe"].is_string()
+                && !self.busy()
+                && self.session.is_none()
+            {
+                choices.push("probe");
+            }
+        }
+        Ok(json!({"id":id,"engine":engine,"kind":kind,"choices":choices}))
+    }
+
+    pub(super) fn respond(&mut self, id: &str, decision: &str) -> Result<Value> {
+        let event = self.incident()?;
+        ensure!(
+            event["id"] == id
+                && event["choices"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|c| c == decision)),
+            "expired or unauthorized response"
+        );
+        // Only the running agent writes this database. Commit before running
+        // even a read-only check so a crash cannot dispatch the check twice.
+        let tx = self.db.transaction()?;
+        let n = tx.execute(
+            "UPDATE incidents SET decision=?,actor='responder',decided=unixepoch()
+             WHERE id=? AND reviewed IS NULL AND decision IS NULL",
+            [decision, id],
+        )?;
+        ensure!(n == 1, "incident already handled");
+        if decision == "pause" {
+            let n = tx.execute(
+                "UPDATE schedules SET paused=1 WHERE last=? AND remaining>0 AND paused=0",
+                [id],
+            )?;
+            ensure!(n == 1, "schedule changed");
+        }
+        tx.commit()?;
+        if decision == "probe" {
+            let run = self.execute(&self.probe_job())?;
+            self.db.execute(
+                "UPDATE incidents SET probe=? WHERE id=?",
+                [crate::identity::field(&run, "id")?, id],
+            )?;
+        }
+        Ok(json!({"decision":decision}))
+    }
+
     pub(super) fn incident_history(&self) -> Result<Value> {
         let mut q=self.db.prepare(
             "SELECT i.id,i.engine,i.kind,i.raised,i.actor,i.decision,i.decided,i.probe,r.state,i.reviewed
