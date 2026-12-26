@@ -157,3 +157,18 @@ fn node_timeout_cannot_be_extended_by_a_job() -> anyhow::Result<()> {
     r.execute(&json!({"action":"start","engine":"mock","seconds":0}))?;
     Ok(())
 }
+
+#[test]
+fn late_poll_preserves_the_actual_mock_deadline_order() -> anyhow::Result<()> {
+    let a = tempdir()?;
+    let b = tempdir()?;
+    let mut short = Runner::load(a.path(), json!({}))?;
+    let mut long = Runner::load(b.path(), json!({}))?;
+    short.execute(&json!({"action":"start","engine":"mock","seconds":0.1,"timeout":1}))?;
+    long.execute(&json!({"action":"start","engine":"mock","seconds":1.05,"timeout":1}))?;
+    std::thread::sleep(std::time::Duration::from_millis(1150));
+    let status = json!({"action":"status"});
+    assert_eq!(short.execute(&status)?["runs"][0]["state"], "succeeded");
+    assert_eq!(long.execute(&status)?["runs"][0]["state"], "timed_out");
+    Ok(())
+}

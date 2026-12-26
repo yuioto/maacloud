@@ -1,5 +1,7 @@
 //! Each job runs in a dedicated process group. Only local profiles choose programs.
+mod active;
 use crate::identity::{encode, field, random};
+use active::Active;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -7,7 +9,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub struct Worker {
@@ -128,8 +130,7 @@ pub struct Runner {
     pub dir: PathBuf,
     pub cfg: Value,
     pub(crate) session: Option<(Worker, bool)>,
-    running: Option<Worker>,
-    deadline: Option<Instant>,
+    running: Option<Active>,
     pub(crate) db: rusqlite::Connection,
 }
 /// A bounded display name only. Keep task options out of historical summaries.
@@ -227,7 +228,6 @@ impl Runner {
             cfg,
             session: None,
             running: None,
-            deadline: None,
             db,
         })
     }
@@ -240,13 +240,10 @@ impl Runner {
         {
             self.session = None;
         }
-        if let Some(w) = &mut self.running {
-            if let Some(ok) = w.done()? {
-                self.finish(if ok { "succeeded" } else { "failed" })?;
-            } else if self.deadline.is_some_and(|until| Instant::now() >= until) {
-                w.stop()?;
-                self.finish("timed_out")?;
-            }
+        if let Some(w) = &mut self.running
+            && let Some(state) = w.poll(false)?
+        {
+            self.finish(state)?;
         }
         Ok(())
     }
@@ -266,7 +263,6 @@ impl Runner {
             tx.commit()?;
         }
         self.running = None;
-        self.deadline = None;
         Ok(())
     }
     fn catalog(&self) -> Result<Value> {
@@ -424,20 +420,21 @@ impl Runner {
                     &self.cfg,
                     req,
                 )?;
+                let worker = Active::new(worker, timeout)?;
                 self.db.execute(
                     "INSERT INTO runs(id,engine,state,started,label) VALUES(?,?,'running',unixepoch(),?)",
                     rusqlite::params![worker.id, engine, job_label(req)],
                 )?;
                 let reply = json!({"id":worker.id,"state":"running"});
-                self.deadline = timeout.map(|duration| Instant::now() + duration);
                 self.running = Some(worker);
                 Ok(reply)
             }
             "stop" => {
                 if let Some(w) = &mut self.running {
                     ensure!(req["id"] == w.id, "run ID mismatch");
-                    w.stop()?;
-                    self.finish("cancelled")?;
+                    if let Some(state) = w.poll(true)? {
+                        self.finish(state)?;
+                    }
                 }
                 Ok(json!({"idle":true}))
             }
