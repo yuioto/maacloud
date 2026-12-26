@@ -416,16 +416,24 @@ def _classic(cfg, job, stack):
             if backend == "rrwl" and not inspect:
                 source.guard_input()
             view = MaaViewport(source, allow_input=not inspect)
-            if _pc_enabled(cfg, version) and (inspect or any(t["type"] != "Custom" for t in tasks)):
-                scale = _pc_home_scale(view.capture(), resources)
+            bridge = PlayTools(view)
+
+            def check_scale(frame):
+                scale = _pc_home_scale(frame, resources)
                 if scale == 90:
                     tip = "Home screen UI scale appears to be 90%. Set UI scale to 100% in Settings > Game"
+                    print("MaaCore", tip)
                     if not inspect:
                         raise RuntimeError(tip)
-                    print("MaaCore", tip)
                 elif scale == 100:
                     print("MaaCore detected 100% UI scale on the home screen")
-            bridge = PlayTools(view)
+                    bridge.check_frame = None
+                return scale
+
+            if _pc_enabled(cfg, version) and (inspect or any(t["type"] != "Custom" for t in tasks)):
+                # Login notices can obscure the home screen until StartUp clears them.
+                if check_scale(view.capture()) is None and tasks and tasks[0]["type"] == "StartUp":
+                    bridge.check_frame = check_scale
             address = stack.enter_context(bridge)
             mode = "MacPlayTools"
             args = b"", address.encode(), b"MacBGR"
@@ -443,7 +451,10 @@ def _classic(cfg, job, stack):
         if not api("SetInstanceOption", boolean, handle, integer, text)(instance, 2, mode.encode()):
             raise RuntimeError("MaaCore touch mode unavailable")
         connect = api("Connect", boolean, handle, text, text, text)
-        if not connect(instance, *args):
+        connected = connect(instance, *args)
+        if bridge and bridge.error:
+            raise bridge.error
+        if not connected:
             raise RuntimeError(f"{backend} connection failed")
         if inspect:
             length = MaaViewport.width * MaaViewport.height * 3
@@ -468,7 +479,11 @@ def _classic(cfg, job, stack):
                 if halt.wait(timeout=0.2):
                     raise RuntimeError(failures[0])
                 if bridge and bridge.error:
-                    raise RuntimeError("window bridge failed") from bridge.error
+                    raise bridge.error
+            if bridge:
+                bridge.check_frame = None
+                if bridge.error:
+                    raise bridge.error
             # AllTasksCompleted can arrive after Running changes to false.
             if not completed.wait(timeout=2) or failures:
                 if t["type"] == "StartUp":

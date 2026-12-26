@@ -32,6 +32,7 @@ class PlayTools:
 
     def __init__(self, display):
         self.display = display
+        self.check_frame = None
         self.closing = threading.Event()
         self.peer = self.error = None
         self.pressed = False
@@ -130,6 +131,8 @@ class PlayTools:
         frame = self.display.capture()
         if frame.shape != (self.height, self.width, 4) or frame.dtype != "uint8":
             raise ValueError("window format or size changed")
+        if check := self.check_frame:
+            check(frame)
         if bgr:
             frame = frame[:, :, 2::-1]
             self.peer.sendall(struct.pack("!III", self.width, self.height, frame.nbytes))

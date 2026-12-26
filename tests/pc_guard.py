@@ -19,7 +19,7 @@ def check(install, case):
 
     templates = install / "resource/template"
     screen = Image.new("RGBA", (1280, 720), "#414141")
-    if case == "scale":
+    if case in ("scale", "covered"):
         for name, pos in (
             ("Terminal", (920, 145)),
             ("Task", (738, 554)),
@@ -27,7 +27,8 @@ def check(install, case):
         ):
             with Image.open(templates / "UiTheme/Default" / f"{name}.png") as label:
                 screen.paste(label.resize(tuple(round(s * 0.9) for s in label.size)), pos)
-        expected, task, params = "90%", "StartUp", {"start_game_enabled": False}
+        expected, task = "90%", "StartUp"
+        params = {"client_type": "Official", "start_game_enabled": False}
     elif case == "conflict":
         with Image.open(next(templates.rglob("InfrastOperConflictConfirm.png"))) as tile:
             screen.paste(tile, (1255 - tile.width, 701 - tile.height))
@@ -49,6 +50,10 @@ def check(install, case):
 
     window = Mock()
     window.capture.return_value = np.asarray(screen)
+    if case == "covered":
+        # An announcement blocks the first capture and PlayTools handshake.
+        captures = iter([np.zeros_like(window.capture.return_value)] * 3)
+        window.capture.side_effect = lambda: next(captures, window.capture.return_value)
     window.motion.side_effect = window.press.side_effect = AssertionError("unexpected input")
     core._pc_rules = start_at_guard
     core.Display = lambda cfg: window
@@ -69,7 +74,7 @@ def check(install, case):
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         install = str(Path(os.environ["MAA_ROOT"]).resolve())
-        for case in ("scale", "conflict", "defeat"):
+        for case in ("scale", "covered", "conflict", "defeat"):
             with tempfile.TemporaryDirectory() as cwd:
                 subprocess.run(
                     [sys.executable, "-I", "-B", str(Path(__file__).resolve()), install, case],
