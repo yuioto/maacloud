@@ -18,7 +18,10 @@ pub(super) struct Android {
 
 impl Android {
     pub(super) fn new(cfg: &Value) -> Result<Self> {
-        let serial = cfg["serial"].as_str().filter(|s| !s.is_empty()).context("ADB serial required")?;
+        let serial = cfg["serial"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("ADB serial required")?;
         Ok(Self {
             adb: cfg["adb"].as_str().unwrap_or("adb").to_owned(),
             serial: serial.into(),
@@ -63,7 +66,11 @@ impl Android {
     }
 
     pub(super) fn capture(&self) -> Result<RgbaImage> {
-        let file = self.run(&["exec-out", "screencap", "-p"], Duration::from_secs(4), 72 << 20)?;
+        let file = self.run(
+            &["exec-out", "screencap", "-p"],
+            Duration::from_secs(4),
+            72 << 20,
+        )?;
         let mut image = ImageReader::with_format(BufReader::new(file), ImageFormat::Png);
         let mut limits = Limits::default();
         limits.max_image_width = Some(4096);
@@ -74,17 +81,24 @@ impl Android {
     }
 
     pub(super) fn touch(&mut self, down: bool) -> Result<()> {
-        let (x,y) = self.pos.context("no touch position")?;
+        let (x, y) = self.pos.context("no touch position")?;
         if down {
-            self.down = Some((x,y,Instant::now()));
-        } else if let Some((a,b,start)) = self.down.take() {
-            let elapsed = start.elapsed().as_millis().clamp(50,2000);
-            let args = if (a,b) == (x,y) && elapsed < 500 {
+            self.down = Some((x, y, Instant::now()));
+        } else if let Some((a, b, start)) = self.down.take() {
+            let elapsed = start.elapsed().as_millis().clamp(50, 2000);
+            let args = if (a, b) == (x, y) && elapsed < 500 {
                 vec!["tap".to_owned(), x.to_string(), y.to_string()]
             } else {
-                vec!["swipe".to_owned(), a.to_string(), b.to_string(), x.to_string(), y.to_string(), elapsed.to_string()]
+                vec![
+                    "swipe".to_owned(),
+                    a.to_string(),
+                    b.to_string(),
+                    x.to_string(),
+                    y.to_string(),
+                    elapsed.to_string(),
+                ]
             };
-            let mut cmd = vec!["shell","input"];
+            let mut cmd = vec!["shell", "input"];
             cmd.extend(args.iter().map(String::as_str));
             self.run(&cmd, Duration::from_secs(5), 4096)?;
         }

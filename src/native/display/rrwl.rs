@@ -84,7 +84,7 @@ impl Rrwl {
     }
 
     fn read(&self, file: &str, limit: usize) -> Result<Vec<u8>> {
-        let path = format!("/windows/{}/{file}",self.id);
+        let path = format!("/windows/{}/{file}", self.id);
         Ok(self.exchange(json!({"op":"read","path":path}), limit)?.1)
     }
 
@@ -92,22 +92,25 @@ impl Rrwl {
         let info: Value = serde_json::from_slice(&self.read("info", 65536)?)?;
         ensure!(info["mapped"] == true, "window not mapped");
         let size = |key: &str| -> Result<u32> {
-            Ok(info[key].as_u64().filter(|n| (1..=4096).contains(n)).context("invalid rrwl frame size")? as u32)
+            Ok(info[key]
+                .as_u64()
+                .filter(|n| (1..=4096).contains(n))
+                .context("invalid rrwl frame size")? as u32)
         };
         Ok((size("width")?, size("height")?))
     }
 
     pub(super) fn capture(&self) -> Result<RgbaImage> {
-        let (w,h) = self.dimensions()?;
-        let expected = (w*h*4) as usize;
+        let (w, h) = self.dimensions()?;
+        let expected = (w * h * 4) as usize;
         let frame = self.read("frame.rgba", expected)?;
         ensure!(frame.len() == expected, "rrwl window size changed");
-        RgbaImage::from_raw(w,h,frame).context("invalid rrwl frame")
+        RgbaImage::from_raw(w, h, frame).context("invalid rrwl frame")
     }
 
     pub(super) fn input(&mut self, data: String) -> Result<()> {
         self.guard()?;
-        let path = format!("/windows/{}/input",self.id);
+        let path = format!("/windows/{}/input", self.id);
         self.exchange(json!({"op":"write","path":path,"data":data}), 1024)?;
         Ok(())
     }
