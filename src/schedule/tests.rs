@@ -1,0 +1,82 @@
+use super::*;
+use tempfile::tempdir;
+
+fn recurring(first: i64) -> Value {
+    json!({"action":"schedule","first":first,"every":60,"count":5,"grace":10,
+        "job":{"action":"start","engine":"mock","seconds":0}})
+}
+
+#[test]
+fn catch_up_once_and_skip_expired_windows() -> Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({}))?;
+    let first = now()? as i64 + 20;
+    let mut request = recurring(first);
+    for bad in [json!(-1), json!("forever"), json!(86401)] {
+        request["grace"] = bad;
+        assert!(r.execute(&request).is_err());
+    }
+    r.execute(&recurring(first))?;
+    r.due_at(first + 130)?;
+    r.due_at(first + 130)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["plans"][0]["remaining"], 2);
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    r.due_at(first + 191)?;
+    r.due_at(first + 300)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["plans"][0]["remaining"], 0);
+    assert_eq!(status["plans"][0]["last"], "missed");
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn pause_survives_restart_and_resume_skips_paused_slots() -> Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({}))?;
+    let id = r.execute(&recurring(now()? as i64 + 60))?["id"].clone();
+    r.execute(&json!({"action":"pause","id":id}))?;
+    r.db.execute("UPDATE schedules SET next=unixepoch()-70", [])?;
+    drop(r);
+    let mut r = Runner::load(d.path(), json!({}))?;
+    r.due()?;
+    assert!(!r.busy());
+    let resumed = r.execute(&json!({"action":"resume","id":id}))?;
+    assert_eq!(resumed["skipped"], 2);
+    r.due()?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["plans"][0]["remaining"], 3);
+    assert_eq!(status["plans"][0]["paused"], false);
+    assert!(status["runs"].as_array().unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
+fn uncertain_or_timed_out_jobs_pause_later_runs() -> Result<()> {
+    for interrupted in [false, true] {
+        let d = tempdir()?;
+        let mut r = Runner::load(d.path(), json!({}))?;
+        let first = now()? as i64 + 20;
+        let mut req = recurring(first);
+        req["job"]["seconds"] = 60.into();
+        req["job"]["timeout"] = 1.into();
+        r.execute(&req)?;
+        r.due_at(first)?;
+        if interrupted {
+            drop(r);
+            r = Runner::load(d.path(), json!({}))?;
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        r.due_at(first + 60)?;
+        let status = r.execute(&json!({"action":"status"}))?;
+        assert_eq!(status["plans"][0]["paused"], true);
+        assert_eq!(status["plans"][0]["remaining"], 4);
+        assert_eq!(
+            status["runs"][0]["state"],
+            if interrupted { "unknown" } else { "timed_out" }
+        );
+    }
+    Ok(())
+}

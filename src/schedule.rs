@@ -141,3 +141,6 @@ fn elapsed_slots(next: i64, every: i64, time: i64) -> i64 {
         1 + (time - next) / every
     }
 }
+
+#[cfg(test)]
+mod tests;
