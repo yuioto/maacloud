@@ -281,3 +281,52 @@ fn worker_disappearance_preserves_demand_without_replaying_an_interrupted_job() 
     assert_eq!(wake as u64, due - 30);
     Ok(())
 }
+
+#[test]
+#[ignore = "starts and drains two isolated elastic workers in parallel"]
+fn parallel_demands_scale_out_and_shutdown_drains_both_seats() -> Result<()> {
+    use rustix::process::{Pid, Signal, kill_process};
+    let temp = crate::dir::private()?;
+    let root = temp.path();
+    let first = Node::new(root, "a")?;
+    let b = super::service::provision(root, "b")?;
+    let mut supervisor = host(
+        root,
+        &first.url(),
+        json!({
+            "elastic":["a","b"],"max_running":2,"idle_seconds":2,"poll_seconds":1
+        }),
+    )?;
+    supervisor.line("Fleet ready")?;
+    assert!(!active(&first.local)? && !active(&b)?);
+    let launch = |name: &str| -> Result<_> {
+        let link = Link::new(
+            &first.url(),
+            &root.join(format!("client/{name}.secret.json")),
+            "client",
+        )?;
+        Ok(std::thread::spawn(move || {
+            link.call(&json!({"action":"start","engine":"mock","seconds":4.5}))
+        }))
+    };
+    let a_job = launch("a")?;
+    let b_job = launch("b")?;
+    let a_run = a_job.join().unwrap()?;
+    let b_run = b_job.join().unwrap()?;
+    assert_eq!(a_run["ok"], true);
+    assert_eq!(b_run["ok"], true);
+    assert!(active(&first.local)? && active(&b)?);
+    kill_process(Pid::from_child(&supervisor.0), Signal::TERM)?;
+    assert!(supervisor.wait(10)?.success());
+    for (dir, run) in [(&first.local, a_run), (&b, b_run)] {
+        assert!(!active(dir)?);
+        let db = rusqlite::Connection::open(dir.join("jobs.sqlite"))?;
+        let state: String = db.query_one(
+            "SELECT state FROM runs WHERE id=?",
+            [run["data"]["id"].as_str().unwrap()],
+            |r| r.get(0),
+        )?;
+        assert_eq!(state, "succeeded");
+    }
+    Ok(())
+}
