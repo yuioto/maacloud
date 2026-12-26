@@ -5,11 +5,72 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    process::{Command, Stdio},
+    path::Path,
+    process::{ChildStdin, Command, Stdio},
     sync::mpsc,
     thread,
     time::Duration,
 };
+
+pub(super) fn connect(
+    node: &Node,
+    profile: &Path,
+) -> Result<(Process, ChildStdin, impl Fn() -> Result<Value> + use<>)> {
+    let mut process = Process::start(
+        Command::new(exe())
+            .arg("mcp")
+            .arg(node.url())
+            .arg(profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    )?;
+    let input = process.0.stdin.take().unwrap();
+    let output = process.0.stdout.take().unwrap();
+    let (send, recv) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let response = move || -> Result<Value> {
+        let line = recv.recv_timeout(Duration::from_secs(10))?;
+        assert!(!line.contains("TOP_SECRET"));
+        Ok(serde_json::from_str(&line)?)
+    };
+    Ok((process, input, response))
+}
+
+fn msg(id: i32, method: &str, params: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+}
+
+pub(super) fn call(id: i32, name: &str, args: Value) -> Value {
+    msg(id, "tools/call", json!({"name":name,"arguments":args}))
+}
+
+pub(super) fn initialize(
+    input: &mut ChildStdin,
+    response: &impl Fn() -> Result<Value>,
+) -> Result<()> {
+    writeln!(
+        input,
+        "{}",
+        msg(
+            1,
+            "initialize",
+            json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}})
+        )
+    )?;
+    assert_eq!(response()?["result"]["protocolVersion"], "2025-11-25");
+    writeln!(
+        input,
+        "{}",
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"})
+    )?;
+    Ok(())
+}
 
 #[test]
 #[ignore = "uses a loopback relay and a stdio client"]
@@ -60,21 +121,7 @@ fn stdio_tools_use_the_delegated_path() -> Result<()> {
     assert_eq!(response()?["error"]["code"], -32700);
     writeln!(input, "{start}")?;
     assert_eq!(response()?["error"]["code"], -32002);
-    writeln!(
-        input,
-        "{}",
-        msg(
-            1,
-            "initialize",
-            json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}})
-        )
-    )?;
-    assert_eq!(response()?["result"]["protocolVersion"], "2025-11-25");
-    writeln!(
-        input,
-        "{}",
-        json!({"jsonrpc":"2.0","method":"notifications/initialized"})
-    )?;
+    initialize(&mut input, &response)?;
     let mut notification = start.clone();
     notification.as_object_mut().unwrap().remove("id");
     writeln!(input, "{notification}")?;

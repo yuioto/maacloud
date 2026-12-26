@@ -248,3 +248,67 @@ fn classic_failure_is_actionable_without_restarting_the_chain() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "uses MCP stdio, a loopback relay, fake ADB and installed MaaFramework"]
+fn mcp_delivers_cropped_images_and_a_reconcilable_one_shot_result() -> Result<()> {
+    use super::mcp;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::io::Write;
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let node = Node::new(root, "test")?;
+    grant(root, "test", "assistant")?;
+    let cfg = configure(&node.local, &["assistant"])?;
+    fs::write(node.local.join("local.json"), cfg.to_string())?;
+    let _agent = node.start()?;
+    let id = fail(&node)?;
+    let profile = root.join("assistant/test.secret.json");
+    let (_client, mut input, receive) = mcp::connect(&node, &profile)?;
+    mcp::initialize(&mut input, &receive)?;
+    let mut counter = 1;
+    let mut call = |name: &str, args: Value| -> Result<Value> {
+        counter += 1;
+        writeln!(input, "{}", mcp::call(counter, name, args))?;
+        let mut reply = receive()?;
+        assert_eq!(reply["id"], counter);
+        assert!(reply["result"].is_object());
+        Ok(reply["result"].take())
+    };
+    let event = call("incident", json!({}))?["structuredContent"].take();
+    assert_eq!(event["id"], id);
+    assert_eq!(event["visual"], true);
+    assert_eq!(event["choices"], json!([]));
+    assert_eq!(
+        call("respond", json!({"id":id,"decision":"review"}))?["isError"],
+        true
+    );
+    let image = |packet: &Value| -> Result<RgbaImage> {
+        assert_eq!(packet["isError"], false);
+        assert_eq!(packet["content"].as_array().unwrap().len(), 2);
+        assert!(!packet["content"][0].to_string().contains("iVBOR"));
+        assert!(packet["structuredContent"].get("image").is_none());
+        let media = &packet["content"][1];
+        assert_eq!(media["type"], "image");
+        assert_eq!(media["mimeType"], "image/png");
+        let bytes = STANDARD.decode(media["data"].as_str().unwrap())?;
+        let png = image::load_from_memory(&bytes)?.into_rgba8();
+        assert_eq!(png.dimensions(), (280, 200));
+        Ok(png)
+    };
+    let before = call("observe", json!({"id":id}))?;
+    let tap = json!({"id":id,"frame":before["structuredContent"]["frame"],"button":"dismiss"});
+    let result = call("recover", tap.clone())?;
+    assert_ne!(image(&before)?, image(&result)?);
+    assert_eq!(result["structuredContent"]["outcome"], "verified");
+    assert_eq!(call("recover", tap)?["isError"], true);
+    assert_eq!(
+        call("incident", json!({}))?["structuredContent"]["pending"],
+        false
+    );
+    let recent = call("node_overview", json!({}))?["structuredContent"]["runs"][0].take();
+    assert_eq!(recent["id"], id);
+    assert_eq!(recent["state"], "failed");
+    assert_eq!(recent["incident"]["outcome"], "verified");
+    Ok(())
+}
