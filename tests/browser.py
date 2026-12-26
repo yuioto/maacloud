@@ -113,6 +113,7 @@ def test(root):
             status = page.evaluate("call({action:'status'})")
             assert status["runs"][0]["state"] == "cancelled"
             assert status["busy"] and status["plans"][0]["remaining"] == 1
+            page.wait_for_selector('#runs .row:has-text("Stopped")')
             assert page.is_disabled("#start")
             page.locator("#video").click(position={"x": 12, "y": 12})
 

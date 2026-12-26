@@ -104,8 +104,9 @@ async function refresh() {
         await call({action:'skip',id:p.id,next:p.next});
         await refresh();
       }) : '';
-      row($('plans'), element('strong',p.label||'Schedule'), !p.remaining?'Finished':p.paused?'Paused':when(p.next),
-          p.remaining + ' left', last, skip, toggle, button('Remove',async () => {
+      row($('plans'), element('strong',p.label||'Schedule'),
+          element('span',!p.remaining?'Finished':p.paused?'Paused':when(p.next)),
+          element('span',p.remaining + ' left'), last, skip, toggle, button('Remove',async () => {
             await call({action:'unschedule',id:p.id}); await refresh();
           }));
     }
@@ -471,6 +472,10 @@ async function connect(control) {
   manual = answer.control;
   session = answer.id;
   await pc.setRemoteDescription({type:'answer',sdp:answer.sdp});
+  if (stop_run_id && pc===peer) {
+    current = null;
+    refresh().catch(e=>notice(e.message));
+  }
 }
 for (const id of ['control','view']) $(id).onclick = () => connect(id==='control').catch(async e=>{
   notice(e.message);
