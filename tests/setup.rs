@@ -162,3 +162,53 @@ fn framework_path_is_explicit_and_does_not_run_installed_tools() {
     assert!(cfg.get("python").is_none());
     assert!(!dir.join("state").exists());
 }
+
+#[test]
+fn local_launch_is_explicit_and_preview_does_not_run_or_copy_arguments() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let dir = tmp.path();
+    file(&dir.join("maa/lib").join(core()));
+    assets(&dir.join("maa"));
+    let marker = dir.join("private-argument");
+    let profile = dir.join("game.json");
+    fs::write(
+        &profile,
+        json!({"program":"/usr/bin/touch","args":[marker]}).to_string(),
+    )?;
+    let run = |extra: &[&str]| {
+        setup(dir)
+            .args(["--maa", "auto", "--game", "game.json"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    for invalid in [&[][..], &["--x11", "Test"], &["--serial", "dummy"]] {
+        assert!(!run(invalid).status.success());
+    }
+    for options in [&["--x11", "Test", "--input"][..], &["--rrwl", "play.sock"]] {
+        let out = run(options);
+        assert!(out.status.success());
+        let cfg: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(cfg["game_profile"], json!(profile));
+        assert_eq!(cfg["wait_ready_seconds"], 60);
+        assert!(!cfg.to_string().contains("private-argument"));
+        assert!(cfg.get("window").is_none());
+    }
+    let out = run(&["--rrwl", "play.sock", "--window", "23"]);
+    assert_eq!(serde_json::from_slice::<Value>(&out.stdout)?["window"], 23);
+    assert!(!marker.exists());
+    let launch = |path: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_maacloud"))
+            .arg("launch")
+            .arg(path)
+            .env_clear()
+            .output()
+    };
+    assert!(launch(&profile)?.status.success());
+    assert!(marker.is_file());
+    fs::write(&profile, json!({"program":"/usr/bin/false"}).to_string())?;
+    assert_eq!(launch(&profile)?.status.code(), Some(1));
+    fs::write(&profile, json!({"program":"untrusted"}).to_string())?;
+    assert!(!run(&["--rrwl", "play.sock"]).status.success());
+    Ok(())
+}

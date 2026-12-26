@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 pub const USAGE: &str = "maacloud setup ROOT NODE [--maa DIR|auto] [--maa-resource DIR]
     [--project DIR --controller NAME [--framework DIR]]
     [--rrwl SOCKET [--window ID] | --x11 TITLE [--input] | --serial SERIAL [--adb FILE]]
-    [--write]";
+    [--game PROFILE.json] [--write]";
 
 pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
     ensure!(valid(node), "invalid node name");
@@ -19,7 +19,7 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
         let val = match flag {
             "--write" | "--input" => "true",
             "--maa" | "--maa-resource" | "--project" | "--controller" | "--framework" | "--x11"
-            | "--rrwl" | "--window" | "--serial" | "--adb" => it
+            | "--rrwl" | "--window" | "--serial" | "--adb" | "--game" => it
                 .next()
                 .filter(|s| !s.starts_with("--") && !s.trim().is_empty())
                 .with_context(|| format!("Missing argument for {flag}"))?,
@@ -74,7 +74,9 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
     } else if let Some(socket) = opts.get("--rrwl") {
         let id = opts.get("--window").unwrap_or(&"1").parse::<u64>()?;
         ensure!(id > 0, "Window ID must be greater than 0");
-        cfg["window"] = id.into();
+        if has("--window") || !has("--game") {
+            cfg["window"] = id.into();
+        }
         cfg["socket"] = json!(std::path::absolute(socket)?);
         cfg["video"] = "rrwl".into();
     } else if let Some(serial) = opts.get("--serial") {
@@ -88,6 +90,16 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
         if has("--project") {
             cfg["backend"] = cfg["video"].clone();
         }
+    }
+    if let Some(path) = opts.get("--game") {
+        ensure!(
+            has("--rrwl") || has("--input"),
+            "--game requires --rrwl or both --x11 and --input"
+        );
+        let path = std::path::absolute(path)?;
+        game_launcher::Profile::read(&path)?;
+        cfg["game_profile"] = json!(path);
+        cfg["wait_ready_seconds"] = 60.into();
     }
     let content = serde_json::to_string_pretty(&cfg)?;
     if has("--write") {
