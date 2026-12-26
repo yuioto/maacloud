@@ -137,7 +137,16 @@ def test(root):
             page.wait_for_selector("#plansBox", state="hidden")
             print("classic form and schedule passed")
             page.select_option("#engine", "maafw")
-            page.fill("#choices input", "42")
+            page.fill("#choices input:not([type=checkbox])", "42")
+            flags = page.locator("#choices fieldset input")
+            flags.nth(0).click()
+            assert not flags.nth(0).evaluate("el=>el.validity.valid")
+            flags.nth(1).click()
+            flags.nth(0).click()
+            assert flags.nth(2).is_disabled()
+            page.get_by_role("switch").click()
+            opts = json.loads(page.input_value("#params"))["tasks"][0]["option"]
+            assert opts["Check"] == "Yes" and opts["Flags"] == ["B", "A"]
             page.click("#start")
             page.wait_for_selector('#runs .row:has-text("Completed")')
             commands = phone / "commands"

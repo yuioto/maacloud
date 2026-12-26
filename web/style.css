@@ -38,3 +38,13 @@ video:focus{outline:3px solid #3dd9b1;outline-offset:-3px}
 #alert{background:#fff1d8;color:#72430b;padding:12px;border-radius:8px;overflow-wrap:anywhere}
 footer{text-align:center;padding:12px 0 32px}
 @media(max-width:760px){.cols{display:block}nav small{display:none}nav label{margin-left:0}article{padding:16px}nav b{flex:1}h1{font-size:24px}.row{gap:7px}}
+.options{max-height:min(46vh,420px);overflow:auto;padding-right:5px}
+.options fieldset{display:flex;gap:7px 15px;flex-wrap:wrap;min-width:0;margin:13px 0 4px;border:1px solid #dce7e7;border-radius:9px}
+.options legend{color:#415c65;font-size:14px}
+.options fieldset label,.toggle{display:flex;align-items:center;gap:6px;cursor:pointer;margin:0}
+.options input[type=checkbox]{margin:0;width:17px;height:17px;accent-color:#067062;cursor:pointer}
+.toggle{padding:9px 0;border-bottom:1px solid #edf1f1;justify-content:space-between}
+.options input[role=switch]{appearance:none;flex:none;width:34px;height:20px;background:#9eacb4;border:none;border-radius:15px;padding:3px}
+input[role=switch]::after{content:"";display:block;width:14px;height:14px;background:white;border-radius:50%}
+.options input[role=switch]:checked{background:#067062}
+input[role=switch]:checked::after{transform:translateX(14px)}

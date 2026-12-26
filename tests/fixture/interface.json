@@ -3,8 +3,12 @@
   "name": "Window check",
   "controller": [{"name": "Desktop", "type": "Custom"}],
   "resource": [{"name": "Test", "path": ["resource"]}],
-  "task": [{"name": "Click", "entry": "Inspect", "option": ["Location"]}],
-  "option": {"Location": {"type": "input", "inputs": [
+  "task": [{"name": "Click", "entry": "Inspect", "option": ["Location", "Flags", "Check"]}],
+  "option": {
+    "Flags": {"type": "checkbox", "min_count": 1, "max_count": 2,
+      "default_case": ["A"], "cases": [{"name":"A"}, {"name":"B"}, {"name":"C"}]},
+    "Check": {"type":"switch", "cases":[{"name":"No"}, {"name":"Yes"}]},
+    "Location": {"type": "input", "inputs": [
     {"name": "X", "default": "15", "pipeline_type": "int", "verify": "[0-9]+"}
   ], "pipeline_override": {"Inspect": {"action": {"param": {"target": ["{X}", 15, 1, 1]}}}}}}
 }

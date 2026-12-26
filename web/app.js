@@ -199,9 +199,47 @@ async function init() {
 init().catch(e => notice(e.message));
 setInterval(() => refresh().catch(e => notice(e.message)), 6000);
 
+function optionControl(opt, label, selected, change) {
+  if (opt.type==='checkbox') {
+    const box=element('fieldset','');
+    const min=opt.min_count??0, max=opt.max_count??opt.cases.length;
+    box.append(element('legend',label+(min || opt.max_count!=null ? ' (choose '+min+' to '+max+')' : '')));
+    for (const c of opt.cases) {
+      const choice=element('label','');
+      const input=element('input','');
+      input.type='checkbox';
+      input.checked=selected.includes(c.name);
+      input.disabled=!input.checked && selected.length>=max;
+      if (selected.length<min) input.setCustomValidity('Select at least '+min+' options');
+      input.onchange=()=>change(input.checked ? [...selected,c.name] : selected.filter(x=>x!==c.name));
+      choice.append(input,c.label||c.name);
+      box.append(choice);
+    }
+    return box;
+  }
+  const yes=opt.cases.find(c=>/^y(es)?$/i.test(c.name));
+  const no=opt.cases.find(c=>/^no?$/i.test(c.name));
+  const wrapper=element('label',label);
+  if (opt.type==='switch' && yes && no && opt.cases.length===2) {
+    wrapper.className='toggle';
+    const input=element('input','');
+    input.type='checkbox';
+    input.setAttribute('role','switch');
+    input.checked=selected.includes(yes.name);
+    input.onchange=()=>change(input.checked?yes.name:no.name);
+    wrapper.append(input);
+  } else {
+    const input=element('select','');
+    for (const c of opt.cases) input.add(new Option(c.label||c.name,c.name,false,selected.includes(c.name)));
+    input.onchange=()=>change(input.value);
+    wrapper.append(input);
+  }
+  return wrapper;
+}
 function renderCatalog() {
   const select = element('select','');
   const fields = element('div','');
+  fields.className='options';
   const items = [...project.tasks,...project.presets];
   items.forEach((t,i) => select.add(new Option((i>=project.tasks.length?'Preset · ':'')+(t.label||t.name),i)));
   $('choices').replaceChildren(element('label',project.name+' · '+project.controller),select,fields);
@@ -212,6 +250,7 @@ function renderCatalog() {
     if (Number(select.value)>=project.tasks.length) return params({preset:t.name});
     const values = Object.create(null);
     function paint() {
+      const scroll=fields.scrollTop;
       const active = Object.create(null);
       fields.replaceChildren();
       const seen = new Set();
@@ -231,22 +270,19 @@ function renderCatalog() {
           }
           if (Object.keys(group).length) active[name]=group;
         } else {
-          const input = element('select','');
-          input.multiple = opt.type==='checkbox';
-          const chosen = values[name] ?? opt.default_case ?? (input.multiple ? [] : opt.cases[0].name);
+          const chosen = values[name] ?? opt.default_case ?? (opt.type==='checkbox' ? [] : opt.cases[0].name);
           const list = Array.isArray(chosen) ? chosen : [chosen];
-          for (const c of opt.cases) input.add(new Option(c.label||c.name,c.name,false,list.includes(c.name)));
-          input.onchange = () => {
-            values[name] = input.multiple ? Array.from(input.selectedOptions,x=>x.value) : input.value;
+          fields.append(optionControl(opt,label,list,value=>{
+            values[name] = value;
             paint();
-          };
-          fields.append(element('label',label),input);
+          }));
           if (name in values) active[name]=chosen;
           for (const c of opt.cases) if (list.includes(c.name)) (c.option||[]).forEach(add);
         }
         (opt.option||[]).forEach(add);
       }
       (t.option||[]).forEach(add);
+      fields.scrollTop=scroll;
       params({tasks:[{name:t.name,option:active}]});
     }
     paint();
