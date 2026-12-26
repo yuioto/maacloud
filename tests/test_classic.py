@@ -126,6 +126,24 @@ class PcRules(unittest.TestCase):
         self.assertNotIn(button, _pc_rules({"maa_backend": "adb"}, job, version))
         job["tasks"].append({"type": "Infrast", "params": {"mode": 10000}})
         self.assertNotIn(button, _pc_rules(cfg, job, version))
+        self.assertNotIn("InfrastBottomLeftTab", _pc_rules(cfg, job, version))
+
+    def test_production_filter_requires_the_selected_label_before_returning(self):
+        job = {"engine": "maa", "tasks": [{"type": "Infrast", "params": {"mode": 0}}]}
+        rules = _pc_rules({"maa_backend": "x11"}, job, "v6.17.5")
+        entries = rules["InfrastBottomLeftTab"]["next"]
+        self.assertEqual(entries[-1], "Stop")
+        for room in ("Mfg", "Trade"):
+            task = f"InfrastAddOperator{room}Aggressive"
+            self.assertIn(task, entries)
+            self.assertEqual(rules[task]["next"], ["CloudIdle", "CloudFilter"])
+        self.assertEqual(rules["CloudFilter"]["next"], ["CloudPickIdle"])
+        self.assertEqual(rules["CloudPickIdle"]["next"], ["CloudIdle"])
+        self.assertEqual(rules["CloudIdle"]["text"], ["未进驻"])
+        self.assertEqual(rules["CloudIdle"]["action"], "DoNothing")
+        self.assertEqual(rules["CloudIdle"]["next"], ["CloudLeaveList"])
+        self.assertEqual(rules["CloudLeaveList"]["next"], ["Stop"])
+        self.assertEqual(rules["CloudLeaveList"]["onErrorNext"], [])
 
     @unittest.skipUnless(Image, "Pillow required")
     def test_sort_template_is_temporary_and_preserves_custom_installations(self):
