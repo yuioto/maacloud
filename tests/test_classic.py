@@ -91,6 +91,32 @@ class ClassicEvents(unittest.TestCase):
             event["details"]["index"] = index
             self.assertEqual(logged(20003, event), [])
 
+    def test_a_skipped_production_room_overrides_chain_completion(self):
+        pending = set()
+        events = io.StringIO()
+
+        def room(step, name):
+            payload = dict(
+                taskchain="Infrast",
+                subtask=f"Infrast{name}Task",
+                what=step,
+                details={"facility": name, "index": 0},
+            )
+            return _maa_event(20003, json.dumps(payload), pending)
+
+        done = b'{"taskchain":"Infrast"}'
+        with redirect_stdout(events):
+            room("EnterFacility", "Trade")
+            room("EnterFacility", "Mfg")
+            room("InfrastConfirmButton", "Mfg")
+            self.assertIn("missing shift confirmation", _maa_event(10002, done, pending))
+            _maa_event(10001, done, pending)
+            room("EnterFacility", "Mfg")
+            room("InfrastConfirmButton", "Mfg")
+            self.assertIsNone(_maa_event(10002, done, pending))
+        self.assertIn("Trade 1 received no shift confirmation", events.getvalue())
+        self.assertNotIn("Mfg 1 received no shift confirmation", events.getvalue())
+
     def test_malformed_or_sensitive_data_does_not_escape_callback(self):
         for raw in (
             None,
@@ -119,10 +145,10 @@ class PcRules(unittest.TestCase):
         self.assertEqual((rule["action"], rule["next"]), ("DoNothing", []))
         event = {"taskchain": "Infrast", "subtask": "ProcessTask", "details": {"task": button}}
         with redirect_stdout(io.StringIO()):
-            self.assertIn("staffing conflict", _maa_event(20001, json.dumps(event), True))
+            self.assertIn("staffing conflict", _maa_event(20001, json.dumps(event), set()))
             self.assertIsNone(_maa_event(20001, json.dumps(event)))
             event["taskchain"] = "Custom"
-            self.assertIsNone(_maa_event(20001, json.dumps(event), True))
+            self.assertIsNone(_maa_event(20001, json.dumps(event), set()))
         self.assertNotIn(button, _pc_rules({"maa_backend": "adb"}, job, version))
         job["tasks"].append({"type": "Infrast", "params": {"mode": 10000}})
         self.assertNotIn(button, _pc_rules(cfg, job, version))

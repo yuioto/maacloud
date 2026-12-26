@@ -25,14 +25,14 @@ _MAA_STATES = {10000: "failed", 10001: "started", 10002: "completed", 10004: "st
 _MAA_FACILITIES = "Mfg Trade Power Control Reception Office Dorm Processing Training".split()
 
 
-def _maa_event(code, raw, guard_shifts=False):
+def _maa_event(code, raw, pending_rooms=None):
     """Log bounded summaries and return any observed in-game failure."""
     if code in (0, 1, 3) or code in _MAA_STATES:
         print("MaaCore event", code)
     if (
         code not in _MAA_STATES
         and code not in (20002, 20003)
-        and not (guard_shifts and code == 20001)
+        and not (pending_rooms is not None and code == 20001)
     ):
         return
     try:
@@ -45,6 +45,13 @@ def _maa_event(code, raw, guard_shifts=False):
     if not isinstance(chain, str) or chain not in _MAA_CHAINS:
         return
     if code in _MAA_STATES:
+        if chain == "Infrast" and pending_rooms is not None:
+            if code == 10001:
+                pending_rooms.clear()
+            if code == 10002 and pending_rooms:
+                for room, index in sorted(pending_rooms):
+                    print("MaaCore Infrast", room, index + 1, "received no shift confirmation")
+                return "A production facility is missing shift confirmation. Check the base overview"
         print("MaaCore", chain, _MAA_STATES[code])
         return
     data = event.get("details")
@@ -76,9 +83,14 @@ def _maa_event(code, raw, guard_shifts=False):
             return
         if event.get("subtask") != f"Infrast{facility}Task":
             return
+        track = pending_rooms is not None and facility in ("Mfg", "Trade")
         if event.get("what") == "EnterFacility":
+            if track:
+                pending_rooms.add((facility, index))
             print("MaaCore Infrast", facility, index + 1, "entered the facility")
         elif event.get("what") == "InfrastConfirmButton":
+            if track:
+                pending_rooms.discard((facility, index))
             print("MaaCore Infrast", facility, index + 1, "completed the shift confirmation step")
     elif chain == "Fight" and event.get("what") == "SanityBeforeStage":
         current, limit = data.get("current_sanity"), data.get("max_sanity")
@@ -288,12 +300,12 @@ def _classic(cfg, job, stack):
 
     failures = []
     completed = threading.Event()
-    guard_shifts = False
+    pending_rooms = None
     conflict = threading.Event()
 
     @callback
     def event(code, details, _):
-        reason = _maa_event(code, details, guard_shifts)
+        reason = _maa_event(code, details, pending_rooms)
         if reason:
             failures.append(reason)
             if code == 20001:
@@ -314,7 +326,8 @@ def _classic(cfg, job, stack):
     if not load(os.fsencode(resources)):
         raise RuntimeError("MaaCore resources")
     if rules := _pc_rules(cfg, job, version):
-        guard_shifts = "InfrastDormDoubleConfirmButton" in rules
+        if "InfrastDormDoubleConfirmButton" in rules:
+            pending_rooms = set()
         overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         (overlay / "resource").mkdir()
         if "InfrastDefault" in rules:
