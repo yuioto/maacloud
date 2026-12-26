@@ -24,7 +24,7 @@ fn configure(dir: &Path, roles: &[&str]) -> Result<Value> {
     Ok(cfg)
 }
 
-fn fail(node: &Node) -> Result<Value> {
+pub(super) fn fail(node: &Node) -> Result<Value> {
     let run = node.call(json!({"action":"start","engine":"maafw","tasks":[{"name":"Blocked"}]}))?;
     ensure!(
         node.finished(&run)?["state"] == "failed",

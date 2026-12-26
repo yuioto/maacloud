@@ -54,8 +54,8 @@ cargo test --locked --test system -- --ignored standalone:: network:: orphan::
 | --- | --- |
 | `standalone` | Runs the embedded service with an empty PATH, signs a mock job and reads the result. |
 | `delegation`, `mcp` | Exercise private replies, revoked keys, incorrect routing, MCP initialization, tool validation, duplicate requests and cancellation. |
-| `responder`, `recovery` | Use a local chat completion fixture and synthetic ADB. Verify real MaaCore and MaaFW failures, offline inference, restricted crops, stale images, one tap and a separate verification result. No model account is needed. |
-| `fleet` | Run concurrent workers, interrupt the relay, preserve schedules and test sleeping nodes on a private Chrome profile. |
+| `responder`, `recovery` | Use a local chat completion fixture and synthetic ADB. Verify real MaaCore and MaaFW failures, offline inference, images over MCP stdio, rejected device and permission changes, stale crops, one tap and a separate verification result. No model account is needed. |
+| `fleet` | Scale from zero, run two seats concurrently, drain both on shutdown and preserve schedules through relay outages and worker loss. Check sleeping nodes in a private Chrome profile. |
 | `kubernetes` | Exercise the REST driver against a loopback API fixture that runs an actual worker with a temporary profile. Verify identity checks and delete preconditions without a cluster. |
 | `network` | Tests separate nodes and relay, duplicate agents, encrypted receipts, password fields, device timeouts, relay restart and offline schedules. |
 | `orphan` | Replaces a temporary binary, kills the original agent, uses a Linux pidfd to confirm worker exit and checks recovery. |
@@ -63,7 +63,7 @@ cargo test --locked --test system -- --ignored standalone:: network:: orphan::
 | `hosted` | Restarts the node with the relay offline. Two signed schedules fire at the same time and run serially on the same synthetic phone. Requires both engines. |
 | `engines` | Runs a PI project in a dedicated rrwl window. Checks capture, clicks and input release on process death. Also exercises installed engines when configured. |
 | `browser` | Tests a two-node WebRTC handover, late replies, held keys, forms, option limits, logs, saved recipes, schedule controls, ADB input and a 390-pixel viewport. |
-| `desktop` | Checks that a signed job and a browser can control one X11 window without touching another, releasing held keys on disconnect and leaving an external window open. |
+| `desktop` | Checks that a signed job and a browser can control one X11 window without touching another, releasing held keys on disconnect and leaving an external window open. Send a recovery gesture through rrwl and X11, verify window coordinates and check that an existing rrwl input lease takes priority. |
 | `installed` | Copies the node configuration into a temporary workspace and reads the PI catalog and engine resources without starting a game. |
 
 The ADB fixture is a small Rust executable compiled with `rustc` in a temporary directory. It never contacts a phone. The browser tests start Chrome with a temporary profile and an inherited DevTools pipe. They use neither a personal browser profile nor a listening debugging port. The separate X11 test runs on a private Xwayland display and checks window selection, read-only access, remapping, resizing, coordinates and destruction.

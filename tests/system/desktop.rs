@@ -174,3 +174,92 @@ fn signed_window_jobs_and_browser_takeover() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+#[ignore = "uses an isolated rrwl/Xwayland display, real MaaFramework and a loopback relay"]
+fn visual_recovery_targets_the_failed_desktop_and_keeps_human_priority() -> Result<()> {
+    use super::{recovery, service::Node};
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use maacloud::{http::Link, identity::grant};
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use x11rb::{connection::Connection, protocol::Event, wrapper::ConnectionExt as _};
+    xwayland::isolated(|conn, root| {
+        let title = "Recovery fixture";
+        let target = window(conn, root, 0, title, 0x148492)?;
+        conn.configure_window(
+            target,
+            &ConfigureWindowAux::new().width(1280).height(720).y(0),
+        )?
+        .check()?;
+        let temp = crate::dir::private()?;
+        let dir = temp.path();
+        let node = Node::new(dir, "test")?;
+        grant(dir, "test", "assistant")?;
+        let link = Link::new(
+            &node.url(),
+            &dir.join("assistant/test.secret.json"),
+            "assistant",
+        )?;
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
+        let mut pi: Value = serde_json::from_slice(&fs::read(fixture.join("interface.json"))?)?;
+        pi["task"] = json!([{"name":"Blocked","entry":"MissingNode"}]);
+        pi["resource"][0]["path"] = json!([fixture.join("resource")]);
+        fs::write(node.local.join("interface.json"), pi.to_string())?;
+        let socket = Path::new(&env::var("XDG_RUNTIME_DIR")?).join("rrwl-x11/control.sock");
+        for backend in ["rrwl", "x11"] {
+            let settings = json!({"project":node.local,"controller":"Desktop","backend":backend,
+                "socket":socket,"x11":{"title":title,"input":true},"wait_ready_seconds":5,
+                "recovery":{"roles":["assistant"],"backend":backend,
+                    "size":[1280,720],"crop":[400,200,320,240],"buttons":{"close":[51,64]}}
+            });
+            fs::write(node.local.join("local.json"), settings.to_string())?;
+            let _agent = node.start()?;
+            let id = recovery::fail(&node)?;
+            let observe = || -> Result<Value> {
+                let packet = link.call(&json!({"action":"observe","id":id}))?;
+                assert_eq!(packet["ok"], true, "{backend}");
+                let image = STANDARD.decode(packet["data"]["image"].as_str().unwrap())?;
+                let crop = image::load_from_memory(&image)?.into_rgb8();
+                assert_eq!(crop.dimensions(), (320, 240));
+                assert_eq!(crop.get_pixel(45, 43).0, [0x14, 0x84, 0x92]);
+                Ok(
+                    json!({"action":"recover","id":id,"button":"close","frame":packet["data"]["frame"]}),
+                )
+            };
+            if backend == "rrwl" {
+                let request = observe()?;
+                let mut guard = UnixStream::connect(&socket)?;
+                guard.set_read_timeout(Some(std::time::Duration::from_secs(4)))?;
+                writeln!(guard, "{}", json!({"op":"guard","window":1}))?;
+                let mut header = [1; 5];
+                guard.read_exact(&mut header)?;
+                assert_eq!(header, [0; 5]);
+                assert_eq!(link.call(&request)?["ok"], false);
+                drop(guard);
+            }
+            let request = observe()?;
+            let result = link.call(&request)?;
+            assert_eq!(result["data"]["outcome"], "unchanged", "{backend}");
+            assert_eq!(link.call(&request)?["ok"], false);
+            conn.sync()?;
+            let mut buttons = vec![];
+            while let Some(event) = conn.poll_for_event()? {
+                if let Event::ButtonPress(e) | Event::ButtonRelease(e) = &event {
+                    assert_eq!(event.sent_event(), backend == "x11");
+                    assert_eq!(e.event, target);
+                    buttons.push((event.response_type(), e.detail, e.event_x, e.event_y));
+                }
+            }
+            assert_eq!(
+                buttons,
+                [
+                    (BUTTON_PRESS_EVENT, 1, 451, 264),
+                    (BUTTON_RELEASE_EVENT, 1, 451, 264)
+                ],
+                "{backend}"
+            );
+        }
+        Ok(())
+    })
+}
