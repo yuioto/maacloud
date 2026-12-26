@@ -194,7 +194,8 @@ def _pc_infrast_templates(resources, overlay, rules):
         rules[name] = {
             "template": images,
             "templThreshold": [0.7, 0.9],
-            "roi": [638, 20, 136, 44],
+            # The efficiency column shifts this tab left in production rooms.
+            "roi": [548, 20, 226, 44],
         }
 
     # The production room loop silently skips a room if this heading is absent.
@@ -202,6 +203,11 @@ def _pc_infrast_templates(resources, overlay, rules):
         label = f"AddOperator{room}Aggressive"
         if images := variant(f"AddOperator/{label}.png", expected, size, f"Pc{label}.png"):
             rules[f"Infrast{label}"] = {"template": images, "templThreshold": [0.8, 0.9]}
+
+    if images := variant(
+        "Product/InfrastMfgDogFoodFlag.png", (106, 41), (103, 40), "PcCombatRecord.png"
+    ):
+        rules["InfrastFlagCombatRecord"] = {"template": images, "templThreshold": [0.8, 0.9]}
 
 
 def _classic(cfg, job, stack):

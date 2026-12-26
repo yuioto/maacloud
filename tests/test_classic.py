@@ -131,6 +131,9 @@ class PcRules(unittest.TestCase):
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(rules[name]["template"][0], src.name)
             self.assertEqual(rules[name]["templThreshold"], [0.7, 0.9])
+            x, y, w, h = rules[name]["roi"]
+            for left in (588, 682):
+                self.assertTrue(x <= left and left + 54 <= x + w and y <= 30 and 48 <= y + h)
             target = overlay / "resource/template" / rules[name]["template"][1]
             with Image.open(target) as output:
                 self.assertEqual(output.size, (54, 18))
