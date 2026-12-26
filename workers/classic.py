@@ -172,6 +172,28 @@ def _pc_rules(cfg, job, version):
     return rules
 
 
+def _pc_work_status(resources, overlay, rules):
+    # The PC client renders this label a few pixels smaller. MaaCore uses
+    # the sort button to bring selected operators back onto the first page.
+    from PIL import Image
+
+    name = "InfrastOperListTabWorkStatusUnClicked"
+    original = resources / "resource/template/InfrastPic/Filter" / f"{name}.png"
+    if not original.is_file():
+        return
+    with Image.open(original) as image:
+        if image.size != (58, 19):
+            return
+        target = overlay / "resource/template/PcWorkStatus.png"
+        target.parent.mkdir(exist_ok=True)
+        image.resize((54, 18), Image.Resampling.BILINEAR).save(target)
+    rules[name] = {
+        "template": [original.name, target.name],
+        "templThreshold": [0.7, 0.9],
+        "roi": [638, 20, 136, 44],
+    }
+
+
 def _classic(cfg, job, stack):
     root = Path(cfg["maa"]).resolve()
     if os.name == "nt":
@@ -211,6 +233,8 @@ def _classic(cfg, job, stack):
     if rules := _pc_rules(cfg, job, version):
         overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         (overlay / "resource").mkdir()
+        if "InfrastDefault" in rules:
+            _pc_work_status(resources, overlay, rules)
         (overlay / "resource/tasks.json").write_text(json.dumps(rules), encoding="utf8")
         if not load(os.fsencode(overlay)):
             raise RuntimeError("Failed to load MaaCore PC recognition rules")
