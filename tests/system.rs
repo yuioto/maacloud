@@ -20,6 +20,8 @@ mod fleet;
 mod hosted;
 #[path = "system/installed.rs"]
 mod installed;
+#[path = "system/kubernetes.rs"]
+mod kubernetes;
 #[path = "system/mcp.rs"]
 mod mcp;
 #[path = "system/network.rs"]
