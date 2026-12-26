@@ -528,6 +528,7 @@ dependencies = [
  "ml-dsa",
  "ml-kem",
  "rusqlite",
+ "rustix",
  "serde_json",
  "sha2",
  "tempfile",

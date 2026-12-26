@@ -1,0 +1,174 @@
+//! Each job runs in a dedicated process group. Only local profiles choose programs.
+use crate::identity::{encode, field, random};
+use anyhow::{Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+
+pub struct Worker {
+    child: Child,
+    pub id: String,
+}
+impl Worker {
+    pub fn launch(dir: &Path, script: &str, cfg: &Value, job: &Value) -> Result<Self> {
+        let id = encode(random::<16>()?);
+        let file = File::create_new(dir.join(format!("{id}.log")))?;
+        let mut command = Command::new(cfg["python"].as_str().unwrap_or("python3"));
+        command
+            .args(["-I", "-u", "-c", script])
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(file.try_clone()?)
+            .stderr(file);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut worker = Self {
+            child: command.spawn()?,
+            id,
+        };
+        worker
+            .child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(
+                &json!({"local":cfg,"job":job,"id":worker.id}),
+            )?)?;
+        Ok(worker)
+    }
+    pub fn done(&mut self) -> Result<Option<bool>> {
+        Ok(self.child.try_wait()?.map(|s| s.success()))
+    }
+    pub fn stop(&mut self) -> Result<()> {
+        if self.done()?.is_some() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            use rustix::process::{Pid, Signal, kill_process_group};
+            if let Some(pid) = Pid::from_raw(self.child.id() as i32) {
+                let _ = kill_process_group(pid, Signal::TERM);
+                for _ in 0..20 {
+                    if self.done()?.is_some() {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let _ = kill_process_group(pid, Signal::KILL);
+            }
+        }
+        self.child.kill()?;
+        self.child.wait()?;
+        Ok(())
+    }
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+pub struct Runner {
+    pub dir: PathBuf,
+    pub cfg: Value,
+    running: Option<Worker>,
+    db: rusqlite::Connection,
+}
+impl Runner {
+    pub fn load(dir: &Path, cfg: Value) -> Result<Self> {
+        fs::create_dir_all(dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
+        let db = rusqlite::Connection::open(dir.join("jobs.sqlite"))?;
+        db.execute_batch("PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);
+        UPDATE runs SET state='unknown' WHERE state='running';")?;
+        Ok(Self {
+            dir: dir.canonicalize()?,
+            cfg,
+            running: None,
+            db,
+        })
+    }
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+    pub fn tick(&mut self) -> Result<()> {
+        if let Some(w) = &mut self.running
+            && let Some(ok) = w.done()?
+        {
+            self.finish(if ok { "succeeded" } else { "failed" })?;
+        }
+        Ok(())
+    }
+    fn finish(&mut self, state: &str) -> Result<()> {
+        if let Some(w) = &self.running {
+            self.db.execute(
+                "UPDATE runs SET state=?,ended=unixepoch() WHERE id=?",
+                [state, &w.id],
+            )?;
+        }
+        self.running = None;
+        Ok(())
+    }
+    pub fn execute(&mut self, req: &Value) -> Result<Value> {
+        self.tick()?;
+        match field(req, "action")? {
+            "start" => {
+                ensure!(!self.busy(), "instance busy");
+                let engine = field(req, "engine")?;
+                ensure!(
+                    matches!(engine, "mock" | "maa" | "maafw" | "inspect"),
+                    "unknown engine"
+                );
+                let worker =
+                    Worker::launch(&self.dir, include_str!("../workers/run.py"), &self.cfg, req)?;
+                self.db.execute(
+                    "INSERT INTO runs VALUES(?,?,'running',unixepoch(),NULL)",
+                    [&worker.id, engine],
+                )?;
+                let reply = json!({"id":worker.id,"state":"running"});
+                self.running = Some(worker);
+                Ok(reply)
+            }
+            "stop" => {
+                if let Some(w) = &mut self.running {
+                    ensure!(req["id"] == w.id, "run ID mismatch");
+                    w.stop()?;
+                    self.finish("cancelled")?;
+                }
+                Ok(json!({"idle":true}))
+            }
+            "status" => {
+                let mut q = self
+                    .db
+                    .prepare("SELECT * FROM runs ORDER BY rowid DESC LIMIT 30")?;
+                let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"engine":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"started":r.get::<_,i64>(3)?,"ended":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(
+                    json!({"runs":rows,"busy":self.busy(),"maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string()}),
+                )
+            }
+            "log" => {
+                let id = field(req, "id")?;
+                ensure!(crate::identity::valid(id), "invalid run ID");
+                let mut f = File::open(self.dir.join(format!("{id}.log")))?;
+                f.seek(SeekFrom::Start(f.metadata()?.len().saturating_sub(65536)))?;
+                let mut bytes = vec![];
+                f.take(65536).read_to_end(&mut bytes)?;
+                Ok(json!({"log":String::from_utf8_lossy(&bytes)}))
+            }
+            _ => anyhow::bail!("unknown action"),
+        }
+    }
+}
