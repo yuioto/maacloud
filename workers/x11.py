@@ -103,8 +103,83 @@ class X11Window:
             rgba[:, :, 3] = 255
             return rgba
 
+    def _send(self, event, detail, mask):
+        from Xlib import X
+
+        if not self.input:
+            raise PermissionError("X11 input disabled by local policy")
+        self._check()
+        x, y = self.pos or (0, 0)
+        loc = self.root.translate_coords(self.win, x, y)
+        state = X.Button1Mask if ("button", 272) in self.held else 0
+        for keys, flag in [
+            ((29, 97), X.ControlMask),
+            ((42, 54), X.ShiftMask),
+            ((56, 100), X.Mod1Mask),
+        ]:
+            if any(("key", code) in self.held for code in keys):
+                state |= flag
+        # Never move the host pointer, change focus or fall back to global input.
+        self.win.send_event(
+            event(
+                detail=detail,
+                state=state,
+                time=X.CurrentTime,
+                root=self.root,
+                window=self.win,
+                child=X.NONE,
+                root_x=loc.x,
+                root_y=loc.y,
+                event_x=x,
+                event_y=y,
+                same_screen=1,
+            ),
+            event_mask=mask,
+        )
+        self.dpy.sync()
+        return True
+
+    def motion(self, x, y):
+        from Xlib import X, protocol
+
+        with self.lock:
+            if not (0 <= x < self.width and 0 <= y < self.height):
+                raise ValueError("point outside X11 window")
+            self.pos = int(x), int(y)
+            return self._send(protocol.event.MotionNotify, 0, X.PointerMotionMask)
+
+    def press(self, kind, code, down):
+        from Xlib import X, protocol
+
+        with self.lock:
+            key = kind, code
+            if (key in self.held) == down:
+                return True
+            if kind == "button" and code == 272 and self.pos is not None:
+                event = protocol.event.ButtonPress if down else protocol.event.ButtonRelease
+                self._send(event, 1, X.ButtonPressMask if down else X.ButtonReleaseMask)
+            elif kind == "key" and 1 <= code <= 247:
+                event = protocol.event.KeyPress if down else protocol.event.KeyRelease
+                self._send(event, code + 8, X.KeyPressMask if down else X.KeyReleaseMask)
+            else:
+                raise ValueError("unsupported X11 input")
+            if down:
+                self.held.add(key)
+            else:
+                self.held.remove(key)
+            return True
+
+    def release(self):
+        with self.lock:
+            for kind, code in list(self.held):
+                try:
+                    self.press(kind, code, False)
+                except (OSError, RuntimeError):
+                    self.held.discard((kind, code))
+
     def close(self):
         with self.lock:
             if self.dpy is not None:
+                self.release()
                 self.dpy.close()
                 self.dpy = None
