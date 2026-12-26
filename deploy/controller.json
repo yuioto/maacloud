@@ -1,0 +1,46 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {"name": "maacloud-fleet", "namespace": "maacloud-control"},
+  "spec": {
+    "replicas": 1,
+    "strategy": {"type": "Recreate"},
+    "selector": {"matchLabels": {"app": "maacloud-fleet"}},
+    "template": {
+      "metadata": {"labels": {"app": "maacloud-fleet"}},
+      "spec": {
+        "serviceAccountName": "maacloud-fleet",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 10001,
+          "fsGroup": 10001,
+          "seccompProfile": {"type":"RuntimeDefault"}
+        },
+        "containers": [
+          {
+            "name": "fleet",
+            "image": "registry.example.org/maacloud:worker",
+            "args": ["fleet", "https://relay.example.org", "/profiles", "/config/cluster.json"],
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {"drop":["ALL"]}
+            },
+            "resources": {
+              "requests": {"cpu":"50m","memory":"32Mi"},
+              "limits": {"cpu":"500m","memory":"128Mi"}
+            },
+            "volumeMounts": [
+              {"name":"profiles","mountPath":"/profiles","readOnly":true},
+              {"name":"config","mountPath":"/config","readOnly":true}
+            ]
+          }
+        ],
+        "volumes": [
+          {"name":"profiles","secret":{"secretName":"maacloud-fleet-profiles","defaultMode":288}},
+          {"name":"config","configMap":{"name":"maacloud-fleet-config"}}
+        ]
+      }
+    }
+  }
+}

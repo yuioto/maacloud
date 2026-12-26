@@ -1,0 +1,26 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {"name": "maacloud-fleet", "namespace": "maacloud-control"}
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {"name": "maacloud-fleet", "namespace": "maacloud-workers"},
+      "rules": [
+        {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "create", "delete"]}
+      ]
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {"name": "maacloud-fleet", "namespace": "maacloud-workers"},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "maacloud-fleet"},
+      "subjects": [{"kind": "ServiceAccount", "name": "maacloud-fleet", "namespace": "maacloud-control"}]
+    }
+  ]
+}

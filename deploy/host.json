@@ -1,0 +1,7 @@
+{
+  "fixed": ["always"],
+  "elastic": ["day", "night"],
+  "max_running": 2,
+  "idle_seconds": 60,
+  "poll_seconds": 2
+}

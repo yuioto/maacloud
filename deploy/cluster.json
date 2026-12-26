@@ -1,0 +1,18 @@
+{
+  "fixed": ["always"],
+  "elastic": ["day", "night"],
+  "max_running": 2,
+  "idle_seconds": 120,
+  "poll_seconds": 2,
+  "kubernetes": {
+    "api": "https://kubernetes.default.svc",
+    "namespace": "maacloud-workers",
+    "image": "registry.example.org/maacloud:worker",
+    "token_file": "/var/run/secrets/kubernetes.io/serviceaccount/token",
+    "ca_file": "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt",
+    "resources": {
+      "requests": {"cpu":"500m","memory":"512Mi"},
+      "limits": {"cpu":"2","memory":"2Gi"}
+    }
+  }
+}
