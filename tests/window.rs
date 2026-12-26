@@ -8,6 +8,7 @@ fn require_explicit_local_window_and_permission() -> anyhow::Result<()> {
     let root = dir.path();
     for cfg in [
         json!({"maa_backend":"x1"}),
+        json!({"maa_backend":"rrwl","maa_pc_guard":"true"}),
         json!({"maa_backend":"x11"}),
         json!({"video":"x11","x11":{"title":""}}),
         json!({"video":"x11","x11":{"title":"fixture","input":"true"}}),

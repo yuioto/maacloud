@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from workers.classic import _maa_event, _pc_fight_rules, classic
+from workers.classic import _maa_event, _pc_fight_rules, _pc_rules, classic
 
 
 def logged(code, payload):
@@ -89,6 +89,26 @@ class ClassicEvents(unittest.TestCase):
 
 
 class PcFightRules(unittest.TestCase):
+    def test_local_desktop_selection_and_shifted_base_entrance(self):
+        cfg = {"maa_backend": "x11"}
+        job = {"engine": "maa", "tasks": [{"type": "Infrast"}]}
+        version = "v6.17.5"
+        rules = _pc_rules(cfg, job, version)
+        self.assertNotIn("FightBegin", rules)
+        x, y, w, h = rules["InfrastDefault"]["roi"]
+        self.assertTrue(x <= 927 and y <= 566 and x + w >= 1012 and y + h >= 641)
+        self.assertEqual(rules["Infrast-Entry"]["onErrorNext"], [])
+        self.assertFalse(_pc_rules(cfg, job, "other"))
+        self.assertFalse(_pc_rules(cfg, {"engine": "inspect"}, version))
+        job["tasks"].append({"type": "Fight"})
+        self.assertIn("FightBegin", _pc_rules({"maa_backend": "rrwl"}, job, version))
+        cfg["maa_pc_guard"] = False
+        self.assertFalse(_pc_rules(cfg, job, version))
+        cfg["maa_pc_guard"] = True
+        self.assertIn("FightBegin", _pc_rules(cfg, job, "other"))
+        cfg["maa_backend"] = "adb"
+        self.assertFalse(_pc_rules(cfg, job, version))
+
     def test_start_requires_positive_confirmation(self):
         rules = _pc_fight_rules()
         entries = rules["FightBegin"]["next"]

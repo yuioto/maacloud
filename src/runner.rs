@@ -165,6 +165,10 @@ impl Runner {
             matches!(cfg["maa_backend"].as_str(), Some("adb" | "x11" | "rrwl")),
             "maa_backend must be adb, x11 or rrwl"
         );
+        ensure!(
+            cfg.get("maa_pc_guard").is_none_or(Value::is_boolean),
+            "maa_pc_guard must be a boolean"
+        );
         if cfg["maa_backend"] == "x11" || cfg["backend"] == "x11" || cfg["video"] == "x11" {
             let spec = &cfg["x11"];
             ensure!(
