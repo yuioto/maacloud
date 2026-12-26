@@ -7,7 +7,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub struct Worker {
@@ -90,7 +90,7 @@ impl Worker {
     }
     pub fn stop(&mut self) -> Result<()> {
         if let Some((_, mut file)) = self.timer.take() {
-            writeln!(file, "cancelled")?;
+            writeln!(file, "stopped")?;
             return Ok(());
         }
         if self.done()?.is_some() {
@@ -127,6 +127,7 @@ pub struct Runner {
     pub cfg: Value,
     pub(crate) session: Option<(Worker, bool)>,
     running: Option<Worker>,
+    deadline: Option<Instant>,
     pub(crate) db: rusqlite::Connection,
 }
 /// A bounded display name only. Keep task options out of historical summaries.
@@ -201,6 +202,7 @@ impl Runner {
             cfg,
             session: None,
             running: None,
+            deadline: None,
             db,
         })
     }
@@ -213,10 +215,13 @@ impl Runner {
         {
             self.session = None;
         }
-        if let Some(w) = &mut self.running
-            && let Some(ok) = w.done()?
-        {
-            self.finish(if ok { "succeeded" } else { "failed" })?;
+        if let Some(w) = &mut self.running {
+            if let Some(ok) = w.done()? {
+                self.finish(if ok { "succeeded" } else { "failed" })?;
+            } else if self.deadline.is_some_and(|until| Instant::now() >= until) {
+                w.stop()?;
+                self.finish("timed_out")?;
+            }
         }
         Ok(())
     }
@@ -228,6 +233,7 @@ impl Runner {
             )?;
         }
         self.running = None;
+        self.deadline = None;
         Ok(())
     }
     fn catalog(&self) -> Result<Value> {
@@ -264,8 +270,20 @@ impl Runner {
         );
         Ok(serde_json::from_slice(&out.stdout)?)
     }
-    pub(crate) fn validate_job(&self, req: &Value) -> Result<()> {
+    pub(crate) fn validate_job(&self, req: &Value) -> Result<Option<Duration>> {
         ensure!(req["action"] == "start", "expected start");
+        let mut limit = None;
+        for value in [self.cfg.get("max_run_seconds"), req.get("timeout")]
+            .into_iter()
+            .flatten()
+        {
+            let seconds = value
+                .as_u64()
+                .filter(|n| (1..=366 * 86400).contains(n))
+                .ok_or_else(|| anyhow::anyhow!("Set the task timeout in whole seconds, from 1 second to 366 days"))?;
+            limit = Some(seconds.min(limit.unwrap_or(seconds)));
+        }
+        let timeout = limit.map(Duration::from_secs);
         let engine = field(req, "engine")?;
         let inspect = engine == "inspect";
         let target = if inspect {
@@ -285,7 +303,7 @@ impl Runner {
                         .is_none_or(|v| v.as_f64().is_some_and(|n| (0.0..=300.).contains(&n))),
                     "Mock task duration must be between 0 and 300 seconds"
                 );
-                return Ok(());
+                return Ok(timeout);
             }
             _ => anyhow::bail!("unknown engine"),
         }
@@ -333,7 +351,7 @@ impl Runner {
                 }
             }
         }
-        Ok(())
+        Ok(timeout)
     }
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
@@ -344,7 +362,7 @@ impl Runner {
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
-                self.validate_job(req)?;
+                let timeout = self.validate_job(req)?;
                 let worker = Worker::launch(
                     &self.dir,
                     concat!(
@@ -366,6 +384,7 @@ impl Runner {
                     rusqlite::params![worker.id, engine, job_label(req)],
                 )?;
                 let reply = json!({"id":worker.id,"state":"running"});
+                self.deadline = timeout.map(|duration| Instant::now() + duration);
                 self.running = Some(worker);
                 Ok(reply)
             }

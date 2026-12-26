@@ -62,6 +62,7 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
                         return Ok(());
                     }
                     std::thread::sleep(Duration::from_millis(200));
+                    runner.due()?;
                 }
                 backoff = (backoff * 2).min(8);
                 continue;

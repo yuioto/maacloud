@@ -137,3 +137,23 @@ fn relay_backend_only_reads_the_requested_role_digest() -> anyhow::Result<()> {
     assert!(relay.token_digest("home", "client").is_err());
     Ok(())
 }
+
+#[test]
+fn node_timeout_cannot_be_extended_by_a_job() -> anyhow::Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({"max_run_seconds":1}))?;
+    for invalid in [json!(0), json!(-2), json!(0.5), json!("never")] {
+        assert!(
+            r.execute(&json!({"action":"start","engine":"mock","timeout":invalid}))
+                .is_err()
+        );
+    }
+    let run = r.execute(&json!({"action":"start","engine":"mock","seconds":60,"timeout":120}))?;
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["runs"][0]["id"], run["id"]);
+    assert_eq!(status["runs"][0]["state"], "timed_out");
+    assert_eq!(status["busy"], false);
+    r.execute(&json!({"action":"start","engine":"mock","seconds":0}))?;
+    Ok(())
+}
