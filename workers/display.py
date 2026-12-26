@@ -8,6 +8,10 @@ import struct
 import subprocess
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from workers.x11 import X11Window
 
 
 def wait_ready(cfg, kind, *, probe=False):
@@ -41,6 +45,9 @@ def wait_ready(cfg, kind, *, probe=False):
                 ready = state.returncode == 0 and state.stdout.strip() == b"1"
             elif kind == "rrwl":
                 ready = json.loads(Display(cfg).request("info"))["mapped"] is True
+            elif kind == "x11":
+                X11Window(cfg).close()
+                ready = True
             else:
                 raise ValueError("unknown readiness target")
         except (OSError, subprocess.TimeoutExpired, RuntimeError):

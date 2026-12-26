@@ -13,7 +13,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 script = "\n".join(
     (root / f"workers/{name}.py").read_text()
-    for name in ("classic", "pi", "display", "framework", "run")
+    for name in ("x11", "display", "viewport", "playtools", "classic", "pi", "framework", "run")
 )
 
 
