@@ -129,6 +129,28 @@ pub struct Runner {
     running: Option<Worker>,
     pub(crate) db: rusqlite::Connection,
 }
+/// A bounded display name only. Keep task options out of historical summaries.
+pub(crate) fn job_label(job: &Value) -> String {
+    let engine = job["engine"].as_str().unwrap_or_default();
+    let name = match engine {
+        "inspect" => job["target"].as_str(),
+        "maafw" if job["preset"].is_string() => job["preset"].as_str(),
+        "maa" => job["tasks"][0]["type"].as_str(),
+        _ => job["tasks"][0]["name"].as_str(),
+    };
+    let mut label = engine.to_owned();
+    if let Some(name) = name {
+        label.push_str(" · ");
+        label.extend(name.chars().filter(|c| !c.is_control()).take(64));
+        if let Some(tasks) = job["tasks"].as_array()
+            && tasks.len() > 1
+        {
+            label.push_str(&format!(" +{}", tasks.len() - 1));
+        }
+    }
+    label
+}
+
 impl Runner {
     pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
         ensure!(cfg.is_object(), "local.json must be an object");
@@ -159,10 +181,21 @@ impl Runner {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
         }
         let db = rusqlite::Connection::open(dir.join("jobs.sqlite"))?;
+        let version: i64 = db.query_one("PRAGMA user_version", [], |row| row.get(0))?;
+        ensure!(version <= 1, "jobs database needs a newer agent");
         db.execute_batch("PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,next INTEGER,every INTEGER,remaining INTEGER,job TEXT,last TEXT);
-        CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);
-        UPDATE runs SET state='unknown' WHERE state='running';")?;
+        CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);")?;
+        if version == 0 {
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                ALTER TABLE runs ADD COLUMN label TEXT;
+                ALTER TABLE schedules ADD COLUMN label TEXT;
+                PRAGMA user_version=1;
+                COMMIT;",
+            )?;
+        }
+        db.execute("UPDATE runs SET state='unknown' WHERE state='running'", [])?;
         Ok(Self {
             dir: dir.canonicalize()?,
             cfg,
@@ -329,8 +362,8 @@ impl Runner {
                     req,
                 )?;
                 self.db.execute(
-                    "INSERT INTO runs VALUES(?,?,'running',unixepoch(),NULL)",
-                    [&worker.id, engine],
+                    "INSERT INTO runs(id,engine,state,started,label) VALUES(?,?,'running',unixepoch(),?)",
+                    rusqlite::params![worker.id, engine, job_label(req)],
                 )?;
                 let reply = json!({"id":worker.id,"state":"running"});
                 self.running = Some(worker);
@@ -347,12 +380,13 @@ impl Runner {
             "status" => {
                 let mut q = self
                     .db
-                    .prepare("SELECT * FROM runs ORDER BY rowid DESC LIMIT 30")?;
+                    .prepare("SELECT id,engine,state,started,ended,label FROM runs ORDER BY rowid DESC LIMIT 30")?;
                 let rows = q
                     .query_map([], |r| {
                         Ok(json!({
                             "id":r.get::<_,String>(0)?,
                             "engine":r.get::<_,String>(1)?,
+                            "label":r.get::<_,Option<String>>(5)?,
                             "state":r.get::<_,String>(2)?,
                             "started":r.get::<_,i64>(3)?,
                             "ended":r.get::<_,Option<i64>>(4)?

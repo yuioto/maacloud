@@ -1,7 +1,7 @@
 //! The agent accepts schedules only through the signed command path.
 use crate::{
     identity::{encode, field, now, random},
-    runner::Runner,
+    runner::{Runner, job_label},
 };
 use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
@@ -28,8 +28,8 @@ impl Runner {
                 );
                 let id = encode(random::<16>()?);
                 db.execute(
-                    "INSERT INTO schedules VALUES(?,?,?,?,?,NULL)",
-                    params![id, first, every, count, job.to_string()],
+                    "INSERT INTO schedules(id,next,every,remaining,job,label) VALUES(?,?,?,?,?,?)",
+                    params![id, first, every, count, job.to_string(), job_label(job)],
                 )?;
                 Ok(json!({"id":id}))
             }
@@ -39,9 +39,21 @@ impl Runner {
             }
             _ => {
                 let mut q = db.prepare(
-                    "SELECT id,next,every,remaining,last FROM schedules ORDER BY next LIMIT 100",
+                    "SELECT id,next,every,remaining,last,label FROM schedules
+                     ORDER BY remaining>0 DESC, CASE WHEN remaining>0 THEN next ELSE -next END LIMIT 100",
                 )?;
-                let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"next":r.get::<_,i64>(1)?,"every":r.get::<_,i64>(2)?,"remaining":r.get::<_,i64>(3)?,"last":r.get::<_,Option<String>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let rows = q
+                    .query_map([], |r| {
+                        Ok(json!({
+                            "id":r.get::<_,String>(0)?,
+                            "next":r.get::<_,i64>(1)?,
+                            "every":r.get::<_,i64>(2)?,
+                            "remaining":r.get::<_,i64>(3)?,
+                            "last":r.get::<_,Option<String>>(4)?,
+                            "label":r.get::<_,Option<String>>(5)?
+                        }))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(json!(rows))
             }
         }

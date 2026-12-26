@@ -97,3 +97,23 @@ fn local_task_policy_is_checked_before_queueing() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn old_runs_survive_label_migration_and_pending_plans_come_first() -> anyhow::Result<()> {
+    let d = tempdir()?;
+    let old = rusqlite::Connection::open(d.path().join("jobs.sqlite"))?;
+    old.execute_batch("CREATE TABLE runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);
+        INSERT INTO runs VALUES('old','maa','running',1,NULL);
+        CREATE TABLE schedules(id TEXT PRIMARY KEY,next INTEGER,every INTEGER,remaining INTEGER,job TEXT,last TEXT);
+        INSERT INTO schedules VALUES('old',1,0,0,'{}',NULL);")?;
+    drop(old);
+    let mut r = Runner::load(d.path(), json!({"maa":"test","serial":"fixture"}))?;
+    r.execute(&json!({"action":"schedule","first":now()?+120,
+        "job":{"action":"start","engine":"maa","tasks":[{"type":"Fight","params":{"stage":"private"}},{"type":"Award"}]}}))?;
+    let info = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(info["runs"][0]["state"], "unknown");
+    assert_eq!(info["plans"][0]["label"], "maa · Fight +1");
+    assert_eq!(info["plans"][1]["id"], "old");
+    assert!(!info.to_string().contains("private"));
+    Ok(())
+}
