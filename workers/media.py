@@ -1,15 +1,27 @@
 """Signed offers grant a bounded view or control session to a DTLS peer."""
+
+from typing import TYPE_CHECKING
+
+# These helpers are embedded together by the Rust host.
+if TYPE_CHECKING:
+    from workers.display import Display
+
 import asyncio
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-from aiortc import (RTCPeerConnection, RTCConfiguration, RTCIceServer,
-                    RTCSessionDescription, VideoStreamTrack)
+from aiortc import (
+    RTCConfiguration,
+    RTCIceServer,
+    RTCPeerConnection,
+    RTCSessionDescription,
+    VideoStreamTrack,
+)
 from av import VideoFrame
 
 
@@ -20,8 +32,10 @@ class Android:
 
     def capture(self):
         import io
+
         import numpy as np
         from PIL import Image
+
         data = subprocess.check_output([*self.adb, "exec-out", "screencap", "-p"], timeout=4)
         return np.array(Image.open(io.BytesIO(data)).convert("RGBA"))
 
@@ -31,7 +45,7 @@ class Android:
         if evt == "up" and self.down:
             a, b, start = self.down
             self.down = None
-            ms = min(2000, max(50, int((time.monotonic()-start)*1000)))
+            ms = min(2000, max(50, int((time.monotonic() - start) * 1000)))
             cmd = ["tap", a, b] if (x, y) == (a, b) and ms < 500 else ["swipe", a, b, x, y, ms]
             subprocess.run([*self.adb, "shell", "input", *map(str, cmd)], timeout=5, check=True)
 
@@ -90,7 +104,7 @@ async def main():
                     if 1 <= code <= 255:
                         source.press("key", code, e["down"] is True)
                 elif kind in ("move", "down", "up"):
-                    x, y = (int(float(e[k])*(n-1)) for k, n in zip(("x", "y"), reversed(size)))
+                    x, y = (int(float(e[k]) * (n - 1)) for k, n in zip(("x", "y"), reversed(size)))
                     if not (0 <= x < size[1] and 0 <= y < size[0]):
                         return
                     if isinstance(source, Android):
@@ -99,7 +113,15 @@ async def main():
                         source.motion(x, y)
                         if kind != "move":
                             source.press("button", 272, kind == "down")
-            except (ValueError, OverflowError, TypeError, KeyError, OSError, RuntimeError, subprocess.SubprocessError):
+            except (
+                ValueError,
+                OverflowError,
+                TypeError,
+                KeyError,
+                OSError,
+                RuntimeError,
+                subprocess.SubprocessError,
+            ):
                 source.release()
 
     try:

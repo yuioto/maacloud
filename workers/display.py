@@ -1,10 +1,11 @@
 """Local capture and input. Paths and window IDs are fixed by the operator."""
+
 import json
 import os
-from pathlib import Path
 import socket
 import struct
 import time
+from pathlib import Path
 
 
 class Display:
@@ -37,6 +38,7 @@ class Display:
 
     def capture(self):
         import numpy as np
+
         info = json.loads(self.request("info"))
         data = self.request("frame.rgba")
         return np.frombuffer(data, dtype=np.uint8).reshape(info["height"], info["width"], 4)
