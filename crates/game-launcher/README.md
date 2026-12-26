@@ -63,6 +63,33 @@ null standard streams. For example, [rrwl](https://github.com/yuioto/rrwl) provi
 `display.configure(&mut command)`. Keep the display alive while the game runs.
 The command-line equivalent uses `rrwl run --xwayland -- /absolute/game`.
 
+For a minimal third-party launcher, add `rrwl = { path = "../rrwl" }`
+beside the dependency above. Set `RRWL_SOCKET` to the private control socket
+and run the launcher with the same `XDG_RUNTIME_DIR` as the compositor.
+In this example `game.json` names the installed game directly.
+
+```rust
+use game_launcher::{Profile, Session};
+use rrwl::launch::{ClientDisplay, Mode};
+use std::{env, path::Path, thread, time::Duration};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let socket = env::var("RRWL_SOCKET")?;
+    let mut display = ClientDisplay::connect(Path::new(&socket), Mode::Xwayland)?;
+    let mut session = Session::default();
+    let mut command = Profile::read("game.json")?.command()?;
+    session.start(display.configure(&mut command))?;
+    while session.try_wait()?.is_none() {
+        display.check()?;
+        thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+```
+
+Use `Mode::Wayland` for a native client. To launch several X clients in
+sequence, retain the same `display` while replacing the child command.
+
 From the workspace root, `cargo test --locked -p game-launcher` tests the
 library and `maacloud launch game.json` runs the same profile in the foreground.
 See [node integration](../../docs/engines.md#launch-local-games-on-demand).
