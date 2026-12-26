@@ -16,6 +16,8 @@ mod installed;
 mod network;
 #[path = "system/orphan.rs"]
 mod orphan;
+#[path = "system/seat.rs"]
+mod seat;
 #[path = "system/service.rs"]
 mod service;
 #[path = "system/standalone.rs"]

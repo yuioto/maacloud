@@ -1,5 +1,8 @@
 //! Optional native-engine integration on a private rrwl seat.
-use super::service::{Process, exe, until};
+use super::{
+    seat::{Seat, isolated},
+    service::{Process, exe},
+};
 use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Value, json};
@@ -12,27 +15,11 @@ use std::{
         net::UnixStream,
         process::{CommandExt, ExitStatusExt},
     },
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     thread,
     time::Duration,
 };
-
-fn isolated(program: impl AsRef<std::ffi::OsStr>, dir: &Path) -> Command {
-    let mut cmd = Command::new(program);
-    cmd.current_dir(dir)
-        .env("HOME", dir)
-        .env("XDG_RUNTIME_DIR", dir)
-        .env("XDG_CONFIG_HOME", dir)
-        .env("XDG_CACHE_HOME", dir)
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .env_remove("RRWL_SOCKET")
-        .env_remove("RRWL_9P_SOCKET")
-        .env_remove("WAYLAND_SOCKET")
-        .env_remove("WAYLAND_DISPLAY")
-        .env_remove("DISPLAY");
-    cmd
-}
 
 pub(crate) fn worker(
     dir: &Path,
@@ -180,34 +167,9 @@ fn maaend(dir: &Path, mut cfg: Value, fixture: &Path) -> Result<()> {
 
 fn windows(dir: &Path) -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let rrwl = env::var_os("RRWL_BIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("../rrwl/target/release/rrwl"))
-        .canonicalize()?;
-    let display = "wayland-rrwl-check";
-    let desktop = |program: &Path| {
-        let mut cmd = isolated(program, dir);
-        cmd.env("RRWL_INSTANCE", "check")
-            .env("WAYLAND_DISPLAY", display)
-            .env("RRWL_LAYOUT", "fullscreen")
-            .env("GDK_BACKEND", "wayland")
-            .env("GSK_RENDERER", "cairo")
-            .env("GSETTINGS_BACKEND", "memory")
-            .env("GTK_A11Y", "none");
-        cmd
-    };
-    let mut server = Process::start(desktop(&rrwl).args(["serve", "1280", "720"]))?;
-    until(5, || {
-        ensure!(server.0.try_wait()?.is_none(), "rrwl did not start");
-        Ok(dir.join(display).exists().then_some(()))
-    })?;
-    let mut app = Process::start(desktop(Path::new("zenity")).args([
-        "--info",
-        "--text=Window check",
-        "--timeout=90",
-    ]))?;
+    let seat = Seat::new(dir)?;
     let fixture = root.join("tests/fixture");
-    let mut cfg = json!({"project":fixture,"controller":"Desktop","backend":"rrwl","wait_ready_seconds":5,"socket":dir.join("rrwl-check/control.sock")});
+    let mut cfg = json!({"project":fixture,"controller":"Desktop","backend":"rrwl","wait_ready_seconds":5,"socket":seat.socket()});
     worker(dir, &cfg, json!({"engine":"inspect","target":"rrwl"}), None)?;
     if let Some(maa) = env::var_os("MAA_ROOT") {
         cfg["maa"] = json!(Path::new(&maa).canonicalize()?);
@@ -233,8 +195,7 @@ fn windows(dir: &Path) -> Result<()> {
     if env::var("MAAEND_AGENT_TEST").as_deref() == Ok("1") {
         maaend(dir, cfg, &fixture)?;
     }
-    app.stop()?;
-    server.stop()
+    Ok(())
 }
 
 #[test]
