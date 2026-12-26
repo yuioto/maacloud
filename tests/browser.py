@@ -41,7 +41,7 @@ def test(root):
         address=ui.stderr.readline().strip().split()[-1]
         with sync_playwright() as pw:
             chrome=pw.chromium.launch(executable_path=os.getenv("CHROME","/usr/bin/google-chrome-stable"),
-                headless=True,args=["--disable-background-networking","--disable-features=WebRtcHideLocalIpsWithMdns"])
+                headless=True,args=["--disable-background-networking"])
             page=chrome.new_page(viewport={"width":1280,"height":900})
             page.on("pageerror",lambda err:print("page error:",err))
             page.set_default_timeout(20000)
@@ -64,11 +64,21 @@ def test(root):
             wait("document.querySelector('#video').videoWidth > 0")
             wait("channel?.readyState === 'open'")
             page.locator("#video").click(position={"x":12,"y":12})
-            page.keyboard.press("a")
+            def send_key(state):
+                return sp.run([rrwl, "write", "/windows/1/input", "key 30 "+state],
+                              env=env, stderr=sp.PIPE).returncode
+            page.keyboard.down("a")
+            page.wait_for_timeout(400)
+            assert send_key("down") != 0, "remote key was not held"
             page.screenshot(path="/tmp/maacloud-browser.png",full_page=True)
             print("video",page.eval_on_selector("#video","v=>[v.videoWidth,v.videoHeight]"))
             page.click("#disconnect")
             page.wait_for_selector("#view:enabled")
+            page.wait_for_timeout(900)
+            assert send_key("down") == send_key("up") == 0, "key stuck"
+            page.keyboard.up("a")
+            page.set_viewport_size({"width":390,"height":844})
+            assert page.evaluate("document.body.scrollWidth <= innerWidth")
             print("browser smoke passed")
             chrome.close()
     finally:
