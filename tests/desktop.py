@@ -35,6 +35,11 @@ def test(root, connection):
     sp.run([exe, "provision", root, "local"], check=True)
     node = root / "agent/local"
     node.mkdir()
+    marker = root / "should-not-start"
+    cfg["game_profile"] = "game.json"
+    (node / "game.json").write_text(
+        json.dumps({"program": "/usr/bin/touch", "args": [str(marker)]})
+    )
     (node / "local.json").write_text(json.dumps(cfg))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -79,6 +84,7 @@ def test(root, connection):
             assert "MaaCore window ready" in job(engine="inspect", target="maa_window")
             page.select_option("#engine", "maa")
             assert "UI scale to 100%" in page.inner_text("#choices")
+            assert "reuse an existing game window" in page.inner_text("#choices")
             assert not json.loads(page.input_value("#params"))["tasks"][0]["params"][
                 "start_game_enabled"
             ]
@@ -109,6 +115,9 @@ def test(root, connection):
         assert [e.type for e in events if e.detail == 38] == [X.KeyPress, X.KeyRelease]
         print("browser click, keyboard release and window isolation passed")
         chrome.close()
+    assert not marker.exists()
+    assert target.get_geometry().width == 960
+    print("external window reused and left untouched on node shutdown")
 
 
 if __name__ == "__main__":

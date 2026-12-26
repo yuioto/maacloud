@@ -161,7 +161,7 @@ function renderClassic() {
   for (const name of tasks) select.add(new Option(labels[name] ? labels[name]+' · '+name : name,name));
   if (tasks.includes('StartUp') && tasks.includes('Award'))
     select.add(new Option('CN daily routine',''));
-  const label = desktop ? 'MaaCore · Running '+capabilities.maa_backend+' window' : 'MaaCore · Allowed tasks';
+  const label = desktop ? 'MaaCore · '+capabilities.maa_backend+' window' : 'MaaCore · Allowed tasks';
   $('choices').replaceChildren(element('label',label),select,fields);
   if (desktop) $('choices').append(element('small','Sign in to Arknights for PC, use a 16:9 window and set the UI scale to 100% under Settings → Game.'));
   select.onchange=()=>{
@@ -229,6 +229,8 @@ async function changeEngine() {
     renderCatalog();
     if (project.adb && !capabilities?.adb) notice('Project loaded. Set the ADB serial in local.json on the node before running game tasks.');
   }
+  if (capabilities?.game_launch && ['maa','maafw'].includes(engine))
+    $('choices').append(element('small','The node will reuse an existing game window or launch the game with its local profile. Stopping a task leaves the game open.'));
 }
 function job() {
   for (const input of $('choices').querySelectorAll('input')) {
