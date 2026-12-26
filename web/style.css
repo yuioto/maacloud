@@ -12,7 +12,8 @@ nav label{margin:0 0 0 auto;color:#b8cacf;display:flex;align-items:center;gap:10
 nav select{width:auto;min-width:125px;margin:0}
 #online{color:#ffd292}#online.ok{color:#71edbc}
 .title,.bar{justify-content:space-between}
-.title{margin:26px 0 18px}
+.title{margin:26px 0 18px;flex-wrap:wrap}
+#sleepHint{background:#e2eef1;color:#284c5a;padding:12px 16px;border-radius:8px}
 h1,h2{margin:0;font-weight:650}
 h1{font-size:29px}h2{font-size:18px}
 .bar span{color:#507078;font-size:13px}

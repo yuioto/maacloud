@@ -68,8 +68,10 @@ pub fn start(url: &str, dir: &Path, port: u16) -> Result<()> {
             let link = Link::new(&url, &root.join(format!("{node}.secret.json")), "client")?;
             let req: Value = serde_json::from_slice(&body(r)?)?;
             if req["action"] == "seen" {
-                let seen = String::from_utf8(link.post("seen", &[])?)?.parse::<u64>()?;
-                json!({"ok":true,"data":{"online":now()?.abs_diff(seen)<15}})
+                let seen = String::from_utf8(link.post("seen", b"state")?)?;
+                let sleeping = seen == "sleeping";
+                let online = !sleeping && now()?.abs_diff(seen.parse::<u64>()?) < 15;
+                json!({"ok":true,"data":{"online":online,"sleeping":sleeping}})
             } else {
                 link.call(&req)?
             }

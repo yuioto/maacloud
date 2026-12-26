@@ -195,11 +195,14 @@ impl Queue {
                 result.push(if pending { b'1' } else { b'0' });
             }
             "seen" => {
-                let seen: i64 = db
+                let seen: Option<i64> = db
                     .query_row("SELECT seen FROM nodes WHERE node=?", [node], |r| r.get(0))
-                    .optional()?
-                    .unwrap_or(0);
-                result = seen.to_string().into_bytes();
+                    .optional()?;
+                result = if body == b"state" && seen == Some(0) {
+                    b"sleeping".to_vec()
+                } else {
+                    seen.unwrap_or(0).to_string().into_bytes()
+                };
             }
             _ => anyhow::bail!("unknown operation"),
         }

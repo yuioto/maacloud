@@ -186,3 +186,49 @@ fn sleeping_schedule_wakes_while_relay_is_down() -> Result<()> {
     assert_eq!(status["runs"].as_array().unwrap().len(), 1);
     Ok(())
 }
+
+#[test]
+#[ignore = "uses a local fleet and a private Chrome profile"]
+fn browser_refresh_neither_keeps_a_worker_alive_nor_wakes_it() -> Result<()> {
+    use super::chrome::Chrome;
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let node = Node::new(root, "worker")?;
+    let _fleet = host(
+        root,
+        &node.url(),
+        json!({"elastic":["worker"],"poll_seconds":1,"idle_seconds":3}),
+    )?;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let ui = Process::start(
+        Command::new(exe())
+            .arg("ui")
+            .arg(node.url())
+            .arg(root.join("client"))
+            .arg(port.to_string()),
+    )?;
+    let address = ui.line("Open http://127.0.0.1:")?;
+    let mut page = Chrome::open(address.trim_start_matches("Open ").trim())?;
+    page.viewport(390, 844)?;
+    page.wait("!$('wake').hidden && $('online').innerText.includes('Offline')")?;
+    assert!(!active(&node.local)?);
+    page.click("#wake")?;
+    page.wait("$('online').innerText.includes('Elastic') && $('wake').hidden")?;
+    assert!(active(&node.local)?);
+    page.eval("refresh()")?;
+    until(8, || Ok((!active(&node.local)?).then_some(())))?;
+    page.eval("refresh()")?;
+    page.wait("!$('wake').hidden && $('online').innerText.includes('Sleeping')")?;
+    assert_eq!(page.eval("document.body.scrollWidth <= innerWidth")?, true);
+    for _ in 0..3 {
+        page.eval("refresh()")?;
+    }
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!active(&node.local)?);
+    page.click("#wake")?;
+    page.wait("$('online').innerText.includes('Elastic') && $('wake').hidden")?;
+    assert_eq!(node.status()?["runs"], json!([]));
+    Ok(())
+}

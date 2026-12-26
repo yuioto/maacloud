@@ -98,17 +98,23 @@ async function refresh() {
   if (refreshing) { refreshAgain = true; return; }
   refreshing = true;
   try {
-    const {online} = await call({action:'seen'});
-    $('online').textContent = online ? '● Online' : '○ Offline';
+    const {online,sleeping} = await call({action:'seen'});
+    $('online').textContent = online ? '● Online' : sleeping ? '○ Sleeping' : '○ Offline';
     $('online').classList.toggle('ok',online);
+    $('sleepHint').hidden = $('wake').hidden = online;
     if (!online) {
       capabilities=null;
-      if (!peer) mediaState(false,'Node offline');
+      $('sleepHint').textContent = sleeping ?
+        'This worker is asleep. Wake it to refresh its state. Saved schedules remain on the worker.' :
+        'No recent heartbeat. For an on-demand node, choose Wake node. A fixed node must be running on its host.';
+      $('busy').textContent = 'Last known state';
+      if (!peer) mediaState(false,sleeping ? 'Node sleeping' : 'Node offline');
       return;
     }
     const observed = session;
     const data = await call({action:'status'});
     capabilities=data;
+    if (data.elastic) $('online').textContent = '● Online · Elastic';
     showIncidents(data);
     // An old status response cannot retire a newly established session.
     if (observed && observed===session && 'session_id' in data && data.session_id!==observed)
@@ -348,6 +354,16 @@ action($('schedule'), async () => {
   await refresh();
 });
 action($('refresh'), refresh);
+action($('wake'), async () => {
+  const node = selected;
+  $('wake').textContent = 'Waking…';
+  try {
+    await call({action:'wake'},node);
+    await refresh();
+  } finally {
+    $('wake').textContent = 'Wake node';
+  }
+});
 $('hide').onclick = () => { $('logs').hidden = true; };
 $('engine').onchange = () => changeEngine().catch(e => notice(e.message));
 for (const id of ['choices','params']) $(id).oninput = () => { ++formVersion; };
@@ -365,6 +381,7 @@ async function selectNode() {
   showIncidents({});
   $('log').textContent = $('runs').textContent = '';
   $('online').textContent = 'Connecting';
+  $('sleepHint').hidden = $('wake').hidden = true;
   $('online').classList.remove('ok');
   $('busy').textContent = '';
   mediaState(false,'Disconnected');
