@@ -32,15 +32,15 @@ class XcbFrames:
     def close(self):
         self.xcb.xcb_disconnect(self.conn)
 
-    def read(self, window, w, h):
+    def read(self, window, w, h, border=0):
         import numpy as np
         from Xlib import X
 
         xcb, ffi = self.xcb, self.ffi
-        cookie = xcb.xcb_get_image(self.conn, X.ZPixmap, window, 0, 0, w, h, 0xFFFFFFFF)
+        cookie = xcb.xcb_get_image(self.conn, X.ZPixmap, window, border, border, w, h, 0xFFFFFFFF)
         reply = xcb.xcb_get_image_reply(self.conn, cookie, ffi.NULL)
         if not reply:
-            raise RuntimeError("cannot read X11 window")
+            raise OSError("cannot read X11 drawable")
         try:
             size = xcb.xcb_get_image_data_length(reply)
             if size != w * h * 4:
@@ -69,7 +69,11 @@ class X11Window:
         self.input = spec.get("input") is True
         self.held = set()
         self.pos = None
-        self.dpy = display.Display()
+        self.pixmap = None
+        try:
+            self.dpy = display.Display()
+        except (error.DisplayError, error.ConnectionClosedError) as exc:
+            raise RuntimeError("X11 display unavailable") from exc
         try:
             self.root = self.dpy.screen().root
             self.name_atom = self.dpy.intern_atom("_NET_WM_NAME")
@@ -106,6 +110,7 @@ class X11Window:
             self.win.change_attributes(event_mask=X.StructureNotifyMask)
             g = self.win.get_geometry()
             self.width, self.height = g.width, g.height
+            self.border = g.border_width
             if g.depth not in (24, 32) or not (0 < g.width <= 4096 and 0 < g.height <= 4096):
                 raise ValueError("unsupported X11 window size or depth")
             self._check()
@@ -129,18 +134,19 @@ class X11Window:
         try:
             g = self.win.get_geometry()
             while self.dpy.pending_events():
-                if self.dpy.next_event().type == X.DestroyNotify:
+                if self.dpy.next_event().type in (X.DestroyNotify, X.UnmapNotify):
                     self.window = None
             if (
                 not self.window
                 or (g.width, g.height) != (self.width, self.height)
+                or g.border_width != self.border
                 or self.win.get_attributes().map_state != X.IsViewable
                 or self._title(self.win) != self.title
                 or self._pid(self.win) != self.pid
                 or self.win.get_wm_class() != self.wm_class
             ):
                 raise RuntimeError("X11 target changed or is no longer visible")
-        except error.XError as exc:
+        except (error.XError, error.ConnectionClosedError) as exc:
             raise RuntimeError("X11 target unavailable") from exc
 
     def mapped(self):
@@ -151,10 +157,34 @@ class X11Window:
     def scroll(self, dx, dy):
         return False
 
+    def _backing_pixmap(self):
+        # GetImage on a window may fail when even one edge lies off screen.
+        # A Composite pixmap belongs to this window and includes its border.
+        from Xlib import error
+        from Xlib.ext import composite
+
+        if not self.dpy.has_extension(composite.extname):
+            raise RuntimeError("X11 Composite unavailable, move the whole window on screen")
+        self.dpy.composite_query_version()
+        caught = error.CatchError()
+        self.win.composite_redirect_window(composite.RedirectAutomatic, onerror=caught)
+        pixmap = self.win.composite_name_window_pixmap(onerror=caught)
+        self.dpy.sync()
+        if caught.get_error():
+            raise RuntimeError("cannot read X11 window backing pixmap")
+        return pixmap
+
     def capture(self):
         with self.lock:
             self._check()
-            rgba = self.frames.read(self.window, self.width, self.height)
+            if self.pixmap is None:
+                try:
+                    rgba = self.frames.read(self.window, self.width, self.height)
+                except OSError:
+                    self._check()
+                    self.pixmap = self._backing_pixmap()
+            if self.pixmap is not None:
+                rgba = self.frames.read(self.pixmap.id, self.width, self.height, self.border)
             self._check()
             return rgba
 
@@ -225,19 +255,26 @@ class X11Window:
             return True
 
     def release(self):
+        from Xlib import error
+
         with self.lock:
             for kind, code in list(self.held):
                 try:
                     self.press(kind, code, False)
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError, error.ConnectionClosedError, error.XError):
                     self.held.discard((kind, code))
 
     def close(self):
+        from Xlib import error
+
         with self.lock:
             if self.dpy is not None:
                 try:
                     self.release()
                 finally:
                     self.frames.close()
-                    self.dpy.close()
+                    try:
+                        self.dpy.close()
+                    except error.ConnectionClosedError:
+                        pass
                     self.dpy = None
