@@ -94,9 +94,9 @@ fn network() -> Result<()> {
         let mode: String = relay.query_one("PRAGMA journal_mode", [], |r| r.get(0))?;
         ensure!(mode == "wal");
         let (total, leaks): (i64, i64) = relay.query_one(
-            "SELECT count(*), count(*) FILTER (WHERE instr(command, 'PRIVATE-MARKER')>0
-             OR instr(reply, 'finished')>0 OR instr(reply, 'HIDDEN-DEFAULT')>0) FROM packets",
-            [],
+            "SELECT count(reply), count(*) FILTER (WHERE instr(command, ?1)>0
+             OR instr(reply, ?2)>0 OR instr(reply, ?3)>0) FROM packets",
+            [b"PRIVATE-MARKER".as_slice(), b"finished", b"HIDDEN-DEFAULT"],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         ensure!(
@@ -119,7 +119,7 @@ fn network() -> Result<()> {
         Ok(jobs
             .query_row(
                 "SELECT runs.id FROM schedules JOIN runs ON runs.id=schedules.last
-        WHERE schedules.id=? AND remaining=0 AND runs.state='succeeded'",
+                 WHERE schedules.id=? AND remaining=0 AND runs.state='succeeded'",
                 [plan["id"].as_str().context("missing plan ID")?],
                 |r| r.get(0),
             )

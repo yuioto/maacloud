@@ -1,4 +1,4 @@
-//! Loopback signer checks without a Python, Node or sqlite3 binary on PATH.
+//! Loopback signer checks with an empty PATH.
 use super::service::{Process, exe, until};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};

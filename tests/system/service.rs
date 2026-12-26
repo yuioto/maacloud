@@ -141,7 +141,10 @@ impl Node {
 
     pub fn start(&self) -> Result<Process> {
         let agent = self.launch(&exe())?;
-        agent.line("Agent ")?;
+        ensure!(
+            agent.line("Agent ")?.ends_with(" ready"),
+            "agent failed to start"
+        );
         Ok(agent)
     }
 
