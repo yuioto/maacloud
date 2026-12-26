@@ -4,6 +4,8 @@ use super::*;
 use serde_json::json;
 use x11rb::wrapper::ConnectionExt as _;
 
+#[path = "../../../../tests/support/dir.rs"]
+mod dir;
 #[path = "../../../../tests/support/xwayland.rs"]
 mod xwayland;
 use xwayland::{drain, set_title, window};

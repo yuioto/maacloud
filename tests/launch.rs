@@ -1,6 +1,8 @@
 //! End-to-end opt-in launch on a new rrwl display. No game required.
 #[path = "launch/cloudweb.rs"]
 mod cloudweb;
+#[path = "support/dir.rs"]
+mod dir;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -88,7 +90,7 @@ fn exercise(mode: Mode) -> Result<()> {
     let rrwl = fs::canonicalize(env::var("RRWL_BIN")?)?;
     let framework = fs::canonicalize(env::var("MAAFW_BINARY_PATH")?)?;
     let mut project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
-    let temp = tempfile::tempdir()?;
+    let temp = dir::private()?;
     let root = temp.path();
     let path = root.join("tools");
     fs::create_dir(&path)?;

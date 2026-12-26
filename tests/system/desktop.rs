@@ -1,7 +1,5 @@
 //! Signed jobs and browser control of an existing, isolated X11 window.
-#[path = "../support/xwayland.rs"]
-mod xwayland;
-
+use super::xwayland::{self, drain, window};
 use super::{
     chrome::Chrome,
     service::{Process, exe, provision, until},
@@ -10,7 +8,6 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{env, fs, net::TcpListener, path::Path, process::Command};
 use x11rb::{protocol::xproto::*, rust_connection::RustConnection};
-use xwayland::{drain, window};
 
 fn job(page: &mut Chrome, mut request: Value) -> Result<String> {
     request["action"] = "start".into();
@@ -90,7 +87,7 @@ fn signed_window_jobs_and_browser_takeover() -> Result<()> {
         let (observer, _) = x11rb::connect(None)?;
         let other = window(&observer, root, 1010, "Unaffected", 0xFF1122)?;
 
-        let temp = tempfile::tempdir()?;
+        let temp = crate::dir::private()?;
         let dir = temp.path();
         let node = provision(dir, "local")?;
         let marker = dir.join("should-not-start");

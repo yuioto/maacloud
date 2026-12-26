@@ -8,6 +8,8 @@ mod browser;
 mod chrome;
 #[path = "system/desktop.rs"]
 mod desktop;
+#[path = "support/dir.rs"]
+mod dir;
 #[path = "system/engines.rs"]
 mod engines;
 #[path = "system/hosted.rs"]
@@ -24,3 +26,5 @@ mod seat;
 mod service;
 #[path = "system/standalone.rs"]
 mod standalone;
+#[path = "support/xwayland.rs"]
+mod xwayland;

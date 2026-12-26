@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     net::TcpListener,
-    os::unix::fs::PermissionsExt,
     path::Path,
     process::Command,
     thread,
@@ -165,9 +164,7 @@ fn switch_nodes(page: &mut Chrome) -> Result<()> {
 #[test]
 #[ignore = "requires rrwl, Zenity, Chrome and MAAFW_BINARY_PATH"]
 fn browser() -> Result<()> {
-    let tmp = tempfile::Builder::new()
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir_in("/tmp")?;
+    let tmp = crate::dir::private()?;
     let dir = tmp.path();
     let seat = Seat::new(dir)?;
     let phone = provision(dir, "phone")?;

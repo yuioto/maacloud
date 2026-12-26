@@ -16,7 +16,7 @@ fn installed() -> Result<()> {
     ensure!(maa || maafw, "expected maa or both project and controller");
 
     // Keep test keys, logs and SQLite files separate from the real installation.
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let local = provision(tmp.path(), "local")?;
     fs::write(local.join("local.json"), data)?;
     let ui = Ui::open(tmp.path(), false)?;

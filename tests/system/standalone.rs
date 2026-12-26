@@ -73,7 +73,7 @@ impl Ui {
 #[test]
 #[ignore = "requires loopback sockets"]
 fn standalone() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let ui = Ui::open(tmp.path(), true)?;
     let mut home = ui.http.get(&ui.origin).call()?;
     ensure!(home.status() == 200 && home.body_mut().read_to_string()?.contains("MaaCloud"));

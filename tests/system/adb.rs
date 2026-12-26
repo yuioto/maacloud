@@ -15,7 +15,7 @@ use std::{
 };
 
 fn compile_adb() -> Result<Vec<u8>> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let binary = tmp.path().join("adb");
     let output = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .args(["--edition=2024", "-Cstrip=symbols"])
@@ -68,7 +68,7 @@ pub(crate) fn setup(dir: &Path) -> Result<Value> {
 #[test]
 #[ignore = "set MAAFW_BINARY_PATH and optionally MAA_ROOT to trusted installations"]
 fn adb() -> Result<()> {
-    let temp = tempfile::tempdir()?;
+    let temp = crate::dir::private()?;
     let dir = temp.path();
     let mut cfg = setup(dir)?;
     let log = dir.join("commands");

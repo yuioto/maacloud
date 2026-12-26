@@ -1,5 +1,6 @@
 //! Both tests re-enter their own test binary inside rrwl's private X server.
 //! No process-wide display changes are made in the parent test harness.
+use super::dir;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     env, fs,
@@ -53,7 +54,7 @@ fn relaunch() -> Result<()> {
         })
         .canonicalize()
         .context("set RRWL_BIN to a built rrwl executable")?;
-    let temp = tempfile::tempdir()?;
+    let temp = dir::private()?;
     let dir = temp.path().canonicalize()?;
     let run = || {
         let mut cmd = Command::new(&rrwl);

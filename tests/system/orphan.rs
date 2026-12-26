@@ -15,7 +15,7 @@ use std::fs;
 #[test]
 #[ignore = "requires Linux pidfds and loopback sockets"]
 fn orphan() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let root = tmp.path();
     let node = Node::new(root, "test")?;
     let local = &node.local;

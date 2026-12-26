@@ -20,7 +20,7 @@ struct Completed {
 #[test]
 #[ignore = "requires MAA_ROOT and MAAFW_BINARY_PATH, uses a synthetic phone"]
 fn hosted() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let mut node = Node::new(tmp.path(), "night")?;
     let local = &node.local;
     let mut cfg = adb::setup(local)?;

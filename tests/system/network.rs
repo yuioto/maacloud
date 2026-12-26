@@ -11,7 +11,7 @@ use std::fs;
 #[test]
 #[ignore = "uses loopback and a temporary ADB fixture"]
 fn network() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = crate::dir::private()?;
     let root = tmp.path();
     let mut node = Node::new(root, "test")?;
     let local = &node.local;

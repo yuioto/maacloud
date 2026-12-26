@@ -7,11 +7,10 @@ use anyhow::{Context, Result, bail, ensure};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Value, json};
 use std::{
-    env,
-    fs::{self, Permissions},
+    env, fs,
     io::{Read, Seek, Write},
     os::unix::{
-        fs::{PermissionsExt, symlink},
+        fs::symlink,
         net::UnixStream,
         process::{CommandExt, ExitStatusExt},
     },
@@ -204,9 +203,7 @@ fn engines() -> Result<()> {
     if env::var_os("MAACLOUD_TEST_HOLD_INPUT").as_deref() == Some(env::current_dir()?.as_os_str()) {
         return hold_input();
     }
-    let tmp = tempfile::Builder::new()
-        .permissions(Permissions::from_mode(0o700))
-        .tempdir_in("/tmp")?;
+    let tmp = crate::dir::private()?;
     let dir = tmp.path();
     if let Some(maa) = env::var_os("MAA_ROOT") {
         worker(

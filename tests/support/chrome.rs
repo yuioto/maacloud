@@ -29,7 +29,7 @@ impl Chrome {
             url.starts_with("http://127.0.0.1:"),
             "expected a local test UI"
         );
-        let profile = tempfile::tempdir()?;
+        let profile = crate::dir::private()?;
         let (socket, child) = UnixStream::pair()?;
         socket.set_read_timeout(Some(Duration::from_secs(30)))?;
         socket.set_write_timeout(Some(Duration::from_secs(5)))?;
