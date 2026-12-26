@@ -158,6 +158,30 @@ pub(crate) fn job_label(job: &Value) -> String {
 impl Runner {
     pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
         ensure!(cfg.is_object(), "local.json must be an object");
+        if cfg.get("maa_backend").is_none() {
+            cfg["maa_backend"] = "adb".into();
+        }
+        ensure!(
+            matches!(cfg["maa_backend"].as_str(), Some("adb" | "x11" | "rrwl")),
+            "maa_backend must be adb, x11 or rrwl"
+        );
+        if cfg["maa_backend"] == "x11" || cfg["video"] == "x11" {
+            let spec = &cfg["x11"];
+            ensure!(
+                spec["title"].as_str().is_some_and(|s| !s.trim().is_empty()),
+                "Set x11.title to the full window title in local.json on the node"
+            );
+            ensure!(
+                ["id", "pid"]
+                    .iter()
+                    .all(|key| spec.get(*key).is_none_or(|v| v
+                        .as_u64()
+                        .is_some_and(|n| (1..=u32::MAX as u64).contains(&n))))
+                    && spec.get("class").is_none_or(Value::is_string)
+                    && spec.get("input").is_none_or(Value::is_boolean),
+                "Invalid x11 configuration"
+            );
+        }
         if let Some(wait) = cfg.get("wait_ready_seconds") {
             ensure!(
                 wait.as_u64().is_some_and(|v| v <= 600),
@@ -329,11 +353,12 @@ impl Runner {
                 self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
                 "Set the ADB serial in local.json on the node first"
             ),
-            "rrwl" if inspect => ensure!(
-                self.cfg["backend"] == "rrwl" || self.cfg["video"] == "rrwl",
-                "rrwl is disabled on this node"
-            ),
+            "rrwl" if inspect => ensure!(self.uses_rrwl(), "rrwl is disabled on this node"),
             "maa" => ensure!(self.cfg["maa"].is_string(), "MaaCore installation directory is not set"),
+            "maa_window" if inspect => ensure!(
+                self.cfg["maa"].is_string() && self.cfg["maa_backend"] != "adb",
+                "The classic MAA window backend is disabled on this node"
+            ),
             "maafw" => ensure!(
                 self.cfg["project"].is_string() && self.cfg["controller"].is_string(),
                 "PI project or controller is not set"
@@ -379,10 +404,26 @@ impl Runner {
                                 .is_some_and(|a| a.contains(&task["type"])),
                             "Node has not authorized this MaaCore task"
                         );
+                        if self.cfg["maa_backend"] != "adb" {
+                            ensure!(
+                                task["type"] != "CloseDown"
+                                    && task["params"]
+                                        .get("start_game_enabled")
+                                        .is_none_or(|v| v == false),
+                                "Window mode requires a running game"
+                            );
+                        }
                     }
                 }
             }
-            let needs_adb = target == "maa" || self.catalog(Some(req))?["adb"] == true;
+            let needs_adb = if target == "maa" {
+                if check_device && self.cfg["maa_backend"] == "x11" {
+                    ensure!(self.cfg["x11"]["input"] == true, "Node has not authorized X11 input");
+                }
+                self.cfg["maa_backend"] == "adb"
+            } else {
+                self.catalog(Some(req))?["adb"] == true
+            };
             if check_device && needs_adb {
                 ensure!(
                     self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
@@ -391,6 +432,11 @@ impl Runner {
             }
         }
         Ok(timeout)
+    }
+    fn uses_rrwl(&self) -> bool {
+        ["backend", "video", "maa_backend"]
+            .iter()
+            .any(|k| self.cfg[*k] == "rrwl")
     }
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
@@ -408,11 +454,17 @@ impl Runner {
                 let worker = Worker::launch(
                     &self.dir,
                     concat!(
+                        include_str!("../workers/x11.py"),
+                        "\n",
+                        include_str!("../workers/display.py"),
+                        "\n",
+                        include_str!("../workers/viewport.py"),
+                        "\n",
+                        include_str!("../workers/playtools.py"),
+                        "\n",
                         include_str!("../workers/classic.py"),
                         "\n",
                         include_str!("../workers/pi.py"),
-                        "\n",
-                        include_str!("../workers/display.py"),
                         "\n",
                         include_str!("../workers/framework.py"),
                         "\n",
@@ -461,7 +513,9 @@ impl Runner {
                     "runs":rows,"busy":self.busy(),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,
-                    "rrwl":self.cfg["backend"]=="rrwl" || self.cfg["video"]=="rrwl",
+                    "rrwl":self.uses_rrwl(),
+                    "maa_backend":self.cfg["maa_backend"],
+                    "maa_input":self.cfg["maa_backend"]!="x11" || self.cfg["x11"]["input"]==true,
                     "maa_tasks": self.cfg["maa_tasks"],
                     "controller":self.cfg["controller"],"adb":self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty())
                 }))
