@@ -125,7 +125,7 @@ pub(super) fn exchange(mut socket: &TcpStream, view: &mut impl Window) -> Result
                 let pixels: &[u8] = if cmd == b"BGR\x01" {
                     bgr.clear();
                     bgr.reserve((WIDTH * HEIGHT * 3) as usize);
-                    for p in frame.as_raw().chunks_exact(4) {
+                    for p in frame.as_raw().as_chunks::<4>().0 {
                         bgr.extend_from_slice(&[p[2], p[1], p[0]]);
                     }
                     socket.write_all(&WIDTH.to_be_bytes())?;

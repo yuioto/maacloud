@@ -210,7 +210,7 @@ impl X11 {
             frame.len() == (w * h * 4) as usize,
             "unsupported X11 pixel format"
         );
-        for pixel in frame.chunks_exact_mut(4) {
+        for pixel in frame.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }
