@@ -3,6 +3,7 @@
 import json
 import os
 import select
+import shutil
 import subprocess as sp
 import tempfile
 import time
@@ -37,8 +38,15 @@ def test(root):
             )
             return json.loads(out)["data"]
 
-        agent = launch(args)
+        # A self-hosted update may replace the executable between two jobs.
+        # Use a private copy so the real installation stays untouched.
+        installed = root / "maacloud"
+        shutil.copy2(exe, installed)
+        agent = sp.Popen([installed, *args], stderr=sp.PIPE, text=True)
         assert agent.stderr.readline().startswith("Agent test ready")
+        replacement = root / "replacement"
+        replacement.touch()
+        replacement.replace(installed)
         probe = dict(action="start", engine="inspect", target="adb")
         run = call(**probe)
         until = time.monotonic() + 5
@@ -80,7 +88,7 @@ def test(root):
         while (latest := call(action="status")["runs"][0])["state"] == "running":
             assert time.monotonic() < until
         assert latest["id"] == new["id"] and latest["state"] == "succeeded"
-        print("worker exit, Agent crash recovery and signed probe passed")
+        print("live binary replacement, worker exit, Agent recovery and signed probe passed")
     finally:
         if agent and agent.poll() is None:
             stop(agent)

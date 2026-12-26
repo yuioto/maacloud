@@ -48,7 +48,7 @@ do
 done
 ```
 
-- `standalone` starts the embedded services with an empty PATH and runs a mock task. `network` checks separate deployments, duplicate Agents, encrypted receipts, password field protection, device readiness timeouts, coordinator restarts, and offline schedules. `orphan` forcibly terminates a temporary Agent, uses a pidfd to confirm that the task subprocess exits, then checks recovery and a read-only probe.
+- `standalone` starts the embedded services with an empty PATH and runs a mock task. `network` checks separate deployments, duplicate Agents, encrypted receipts, password field protection, device readiness timeouts, coordinator restarts, and offline schedules. `orphan` first replaces a temporary copy of the executable and verifies that the running node can still start tasks. It then forcibly terminates that node, uses a pidfd to confirm that the task subprocess exits, and checks recovery and a read-only probe.
 - `adb` simulates a 720p device and checks MaaFramework screenshots and taps. With MAA_ROOT set, it also runs MaaCore's AwardCheckSkip no-op. `hosted` requires both engines. It disconnects the coordinator, restarts the execution node, and verifies that two signed schedules due at the same time run one after the other.
 - `engines` runs a PI test project in an isolated rrwl window. It checks DirectHit, Click, read-only probes, and input release after an unexpected process exit. With MAA_ROOT set, it also tests a MaaCore no-op and the task queue.
 - `browser` checks switching between two nodes, forms, multi-select limits, combining templates, pausing and resuming schedules, skipping a run, logs, WebRTC video, key release, simulated Android taps, exclusive control, and the layout at 390 pixels wide.

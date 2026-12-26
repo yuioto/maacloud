@@ -37,6 +37,11 @@ impl Worker {
                 id,
             });
         }
+        // An atomic upgrade can unlink the old binary. Keep each worker on
+        // the same private protocol and code as its running supervisor.
+        #[cfg(target_os = "linux")]
+        let mut command = Command::new("/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         let mut command = Command::new(std::env::current_exe()?);
         // A timed-out or cancelled child cannot run its cleanup hooks.
         // Keep ownership in the supervisor until the worker has exited.

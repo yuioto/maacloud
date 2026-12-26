@@ -61,6 +61,10 @@ WantedBy=default.target
 
 Save this file as `~/.config/systemd/user/maacloud-agent.service`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now maacloud-agent.service`. Check the status with `systemctl --user status maacloud-agent.service`. The user service lifetime depends on local login and linger settings. To run after logout, first check that the device, user runtime directory, and graphical session can all remain available independently. This example leaves system wake-up, emulator startup, and game login to you.
 
+### Updating a single executable
+
+On Linux, place the new file in the same directory as the executable. Check its source, permissions, and version, then replace the executable atomically by renaming the new file. Keep the existing state directory and local installations. Until restarted, a running node uses `/proc/self/exe` to launch task processes with its own version. Restart when no tasks or remote control sessions are active, reopen the UI, and check that the node is online. Stop any nodes using an engine or game resources before updating them.
+
 ## Command line
 
 ```sh
