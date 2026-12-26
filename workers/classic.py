@@ -391,7 +391,8 @@ def _classic(cfg, job, stack):
     if rules := _pc_rules(cfg, job, version):
         if "InfrastDormDoubleConfirmButton" in rules:
             pending_rooms = set()
-        overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        scratch = tempfile.TemporaryDirectory(dir=os.environ.get("MAACLOUD_PC_TMP"))
+        overlay = Path(stack.enter_context(scratch))
         (overlay / "resource").mkdir()
         if "InfrastDefault" in rules:
             _pc_infrast_templates(resources, overlay, rules)

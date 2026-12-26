@@ -19,6 +19,4 @@ ureq = "3"
 sha2 = "0.10"
 signal-hook = "0.4"
 rustix = { version = "1", features = ["process"] }
-
-[dev-dependencies]
 tempfile = "3"

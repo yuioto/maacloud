@@ -105,10 +105,14 @@ impl Drop for Active {
 #[test]
 fn monitor_stops_worker_without_an_agent_poll() -> Result<()> {
     use std::{os::unix::process::CommandExt, process::Command};
+    let scratch = tempfile::tempdir()?;
+    let overlay = scratch.path().join("tasks.json");
+    std::fs::write(&overlay, "{}")?;
     let worker = Worker {
         id: "test".to_owned(),
         child: Some(Command::new("sleep").arg("5").process_group(0).spawn()?),
         timer: None,
+        _pc_scratch: Some(scratch),
     };
     let mut active = Active::new(worker, Some(Duration::from_millis(100)))?;
     // The agent thread could be waiting for the relay at this point.
@@ -120,6 +124,7 @@ fn monitor_stops_worker_without_an_agent_poll() -> Result<()> {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(handle.is_finished());
+    assert!(!overlay.exists());
     assert_eq!(active.poll(false)?, Some("timed_out"));
     Ok(())
 }

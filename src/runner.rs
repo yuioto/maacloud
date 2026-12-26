@@ -15,6 +15,7 @@ use std::{
 pub struct Worker {
     child: Option<Child>,
     timer: Option<(std::time::Instant, File)>,
+    _pc_scratch: Option<tempfile::TempDir>,
     pub id: String,
 }
 impl Worker {
@@ -27,6 +28,7 @@ impl Worker {
             writeln!(&file, "started {id}")?;
             return Ok(Self {
                 child: None,
+                _pc_scratch: None,
                 timer: Some((
                     std::time::Instant::now() + Duration::from_secs_f64(seconds),
                     file,
@@ -48,6 +50,17 @@ impl Worker {
         if let Some(path) = cfg["framework_dir"].as_str() {
             command.env("MAAFW_BINARY_PATH", path);
         }
+        // A timed-out or cancelled Python process cannot run its cleanup hooks.
+        // Keep ownership in the supervisor until the worker has exited.
+        let scratch = if job["engine"] == "maa"
+            && matches!(cfg["maa_backend"].as_str(), Some("rrwl" | "x11"))
+        {
+            let temp = tempfile::Builder::new().prefix(".pc-").tempdir_in(dir)?;
+            command.env("MAACLOUD_PC_TMP", temp.path().canonicalize()?);
+            Some(temp)
+        } else {
+            None
+        };
 
         let script = format!("{}\n{script}", include_str!("../workers/supervisor.py"));
         command
@@ -65,6 +78,7 @@ impl Worker {
         let mut worker = Self {
             child: Some(command.spawn()?),
             timer: None,
+            _pc_scratch: scratch,
             id,
         };
         worker
