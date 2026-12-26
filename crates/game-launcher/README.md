@@ -56,7 +56,9 @@ is outside the session's lifetime.
 
 Use `Profile::command()` for an ordinary `std::process::Command`, then
 customize it before `Session::start(&mut command)` or `command.spawn()`.
-For example, [rrwl](https://github.com/yuioto/rrwl) provides
+With `Session::ensure_with` the same check can return `Ok(None)` to reuse
+an existing window or `Ok(Some(command))` for a prepared program with
+null standard streams. For example, [rrwl](https://github.com/yuioto/rrwl) provides
 `ClientDisplay::connect(socket, Mode::Xwayland)` and
 `display.configure(&mut command)`. Keep the display alive while the game runs.
 The command-line equivalent uses `rrwl run --xwayland -- /absolute/game`.

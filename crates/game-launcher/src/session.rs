@@ -32,13 +32,28 @@ impl Session {
         profile: &Profile,
         present: impl FnOnce() -> Result<bool, E>,
     ) -> Result<Start, E> {
+        self.ensure_with(|| {
+            if present()? {
+                Ok(None)
+            } else {
+                Ok(Some(profile.command()?))
+            }
+        })
+    }
+
+    /// Prepare a display-specific command only if the previous child exited.
+    /// Return `None` for an external instance or an error if the display is
+    /// uncertain. The command runs with null stdin, stdout and stderr.
+    pub fn ensure_with<E: From<io::Error>>(
+        &mut self,
+        prepare: impl FnOnce() -> Result<Option<Command>, E>,
+    ) -> Result<Start, E> {
         if self.child.is_some() && self.try_wait()?.is_none() {
             return Ok(Start::Running);
         }
-        if present()? {
+        let Some(mut command) = prepare()? else {
             return Ok(Start::Attached);
-        }
-        let mut command = profile.command()?;
+        };
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
