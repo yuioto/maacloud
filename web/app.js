@@ -163,6 +163,7 @@ function renderClassic() {
     select.add(new Option('CN daily routine',''));
   const label = desktop ? 'MaaCore · Running '+capabilities.maa_backend+' window' : 'MaaCore · Allowed tasks';
   $('choices').replaceChildren(element('label',label),select,fields);
+  if (desktop) $('choices').append(element('small','Sign in to Arknights for PC, use a 16:9 window and set the UI scale to 100% under Settings → Game.'));
   select.onchange=()=>{
     fields.replaceChildren();
     fields.className='';

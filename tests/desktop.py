@@ -80,6 +80,7 @@ def test(root, connection):
             page.select_option("#choices select", "maa_window")
             assert "MaaCore window ready" in job(engine="inspect", target="maa_window")
             page.select_option("#engine", "maa")
+            assert "UI scale to 100%" in page.inner_text("#choices")
             assert not json.loads(page.input_value("#params"))["tasks"][0]["params"][
                 "start_game_enabled"
             ]

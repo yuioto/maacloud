@@ -61,6 +61,8 @@ The console shows only the task types allowed by the node. Sanity farming defaul
 
 If the node allows both StartUp and Award, select “CN daily routine” from the classic MAA dropdown. Select only the steps you need, review the generated task parameters, and run the routine once. For desktop windows, open the game and sign in beforehand. Handle login confirmations, agreements, or voice selection locally before proceeding.
 
+The node holds back later steps until StartUp finishes. If MaaCore reports that StartUp failed or stopped, or if the completion callback is missing, the node keeps subsequent steps out of the engine queue. Completed actions cannot be rolled back.
+
 | Step | Selected by default | Behavior |
 |---|---|---|
 | StartUp | On | On desktop, controls only the bound window. Clear this option if you are already on the home screen |
@@ -77,6 +79,8 @@ The task log extracts task status, facility steps, and available settlement coun
 The default maa_touch_mode is adb. Depending on the device, you can switch to minitouch, maatouch, or MaaFwAdb. These alternatives may need to write helper programs to the device. Enable them only as needed.
 
 ## Linux windows
+
+For Arknights on PC, first **set UI scale to 100%** under “Settings → Game,” then run the game in a 16:9 window. UI scale is independent of window resolution. See the [MAA v6.17.5 PC requirements](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/src/MaaWpfGui/Res/Localizations/zh-cn.xaml#L1759). If frame capture works but StartUp stalls on the home screen, check the scale and any pop-ups first. Sign in to the game locally.
 
 Start the game locally on the node first. For X11 or XWayland, the Agent must share a trusted X session with the game and have access to DISPLAY and its authorization file. Install the system libxcb package and install the packages in requirements.txt in the Python 3.12 environments used for tasks and media. Run `xprop _NET_WM_NAME WM_CLASS _NET_WM_PID`, click the target, and verify its full title. The following example enables only window inspection and viewing.
 
