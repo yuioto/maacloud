@@ -54,7 +54,7 @@ The coordinator accepts `POST /v1/{node}/{operation}` with the caller’s role-s
 | Operation | Caller | Input | Output |
 |---|---|---|---|
 | submit | Client | Signed and encrypted command | Empty |
-| poll | Node | Empty or ASCII 1 for a pending managed incident | One command with a 10-second lease, or empty |
+| poll | Node | Empty or ASCII 1 for a pending managed incident. Remote elastic workers use 2 or 3 respectively to renew a 15-second wake lease | One command with a 10-second lease, or empty |
 | reply | Node | Signed and encrypted reply | Empty |
 | result | Client | Ticket ID | Matching reply, or empty |
 | {assistant,responder}/submit, {assistant,responder}/result | Corresponding delegate | Same encrypted wire format and ticket IDs | Same queue with identity-specific reply encryption |

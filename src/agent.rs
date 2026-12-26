@@ -107,11 +107,15 @@ pub fn managed(
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
-        // A single routing bit avoids waking sleeping nodes to check for incidents.
-        let hint: &[u8] = if responder && local.is_none() && runner.needs_response()? {
-            b"1"
-        } else {
-            &[]
+        // Remote elastic workers have no local supervisor to discover their
+        // schedules after a crash. Renew the wake lease until voluntary sleep.
+        let remote = idle_seconds.is_some() && parent.is_none();
+        let pending_incident = responder && local.is_none() && runner.needs_response()?;
+        let hint: &[u8] = match (remote, pending_incident) {
+            (false, false) => &[],
+            (false, true) => b"1",
+            (true, false) => b"2",
+            (true, true) => b"3",
         };
         let wire = match link.post("poll", hint) {
             Ok(v) => {

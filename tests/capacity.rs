@@ -8,6 +8,33 @@ use maacloud::{
 use tempfile::tempdir;
 
 #[test]
+fn cloud_wake_lease_survives_crashes_but_not_voluntary_sleep() -> Result<()> {
+    let temp = tempdir()?;
+    let path = temp.path().join("relay.sqlite");
+    let mut q = Queue::load(&path)?;
+    assert!(q.exchange("A", "poll", b"4", 99).is_err());
+    q.exchange("A", "poll", b"2", 100)?;
+    q.exchange("B", "poll", b"1", 100)?;
+    assert_eq!(q.exchange("A", "attention", &[], 100)?, b"0");
+    q.exchange("A", "poll", b"3", 110)?;
+    assert_eq!(q.exchange("A", "attention", &[], 110)?, b"1");
+    drop(q);
+    let mut q = Queue::load(&path)?;
+    assert_eq!(q.exchange("A", "demand", &[], 124)?, b"0");
+    assert_eq!(q.exchange("A", "demand", &[], 125)?, b"1");
+    assert_eq!(q.exchange("B", "demand", &[], 125)?, b"0");
+    q.exchange("A", "poll", b"2", 126)?;
+    assert_eq!(q.exchange("A", "demand", &[], 126)?, b"0");
+    assert_eq!(q.exchange("A", "sleep", &0i64.to_be_bytes(), 127)?, b"1");
+    assert_eq!(q.exchange("A", "demand", &[], 500)?, b"0");
+    q.exchange("A", "poll", b"3", 510)?;
+    q.exchange("A", "poll", &[], 510)?;
+    assert_eq!(q.exchange("A", "attention", &[], 511)?, b"0");
+    assert_eq!(q.exchange("A", "demand", &[], 600)?, b"0");
+    Ok(())
+}
+
+#[test]
 fn capacity_observation_is_scoped_and_cannot_lease_or_forge_presence() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();

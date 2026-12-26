@@ -232,3 +232,52 @@ fn browser_refresh_neither_keeps_a_worker_alive_nor_wakes_it() -> Result<()> {
     assert_eq!(node.status()?["runs"], json!([]));
     Ok(())
 }
+
+#[test]
+#[ignore = "kills an isolated elastic worker and restarts its loopback relay"]
+fn worker_disappearance_preserves_demand_without_replaying_an_interrupted_job() -> Result<()> {
+    let temp = crate::dir::private()?;
+    let root = temp.path();
+    let mut node = Node::new(root, "worker")?;
+    let url = node.url();
+    let path = root.join("agent/worker.secret.json");
+    let link = Link::new(&url, &path, "agent")?;
+    let start = || {
+        Process::start(
+            Command::new(exe())
+                .arg("agent")
+                .arg(&url)
+                .arg(&path)
+                .args(["--idle-seconds", "2"]),
+        )
+    };
+    let mut worker = start()?;
+    worker.line("Agent worker ready")?;
+    let due = now()? + 180;
+    node.call(json!({"action":"schedule","first":due,
+        "job":{"action":"start","engine":"mock","seconds":0}}))?;
+    let job = node.call(json!({"action":"start","engine":"mock","seconds":90}))?;
+    assert_eq!(link.post("demand", &[])?, b"0");
+    worker.0.kill()?;
+    assert!(!worker.wait(3)?.success());
+    node.relay.stop()?;
+    node.restart_relay(root)?;
+    // No status request or task ticket can be the reason to wake.
+    until(19, || Ok((link.post("demand", &[])? == b"1").then_some(())))?;
+    let mut replacement = start()?;
+    replacement.line("Agent worker ready")?;
+    let status = node.status()?;
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(status["runs"][0]["id"], job["id"]);
+    assert_eq!(status["runs"][0]["state"], "unknown");
+    assert_eq!(status["incidents"][0]["kind"], "unknown");
+    assert_eq!(status["plans"][0]["next"], due);
+    assert!(replacement.wait(6)?.success());
+    assert_eq!(link.post("demand", &[])?, b"0");
+    let db = rusqlite::Connection::open(root.join("relay/relay.sqlite"))?;
+    let wake: i64 = db.query_one("SELECT wake FROM nodes WHERE node='worker'", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(wake as u64, due - 30);
+    Ok(())
+}

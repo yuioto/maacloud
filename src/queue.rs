@@ -147,12 +147,20 @@ impl Queue {
                 result.push(if n == 1 { b'1' } else { b'0' });
             }
             "poll" => {
-                ensure!(body.is_empty() || body == b"1", "invalid hint");
+                ensure!(matches!(body, b"" | b"1" | b"2" | b"3"), "invalid hint");
+                let attention = matches!(body, b"1" | b"3");
+                // A normal sleep replaces this deadline. An abrupt loss
+                // leaves it intact, even if the controller also restarts.
+                let wake = if matches!(body, b"2" | b"3") {
+                    now.saturating_add(15)
+                } else {
+                    0
+                };
                 db.execute(
-                    "INSERT INTO nodes(node,seen,attention) VALUES(?,?,?) ON CONFLICT(node)
-                     DO UPDATE SET seen=excluded.seen,attention=excluded.attention,wake=0
-                     WHERE seen<excluded.seen OR attention<>excluded.attention",
-                    params![node, now, !body.is_empty()],
+                    "INSERT INTO nodes(node,seen,attention,wake) VALUES(?,?,?,?) ON CONFLICT(node)
+                     DO UPDATE SET seen=excluded.seen,attention=excluded.attention,wake=excluded.wake
+                     WHERE seen<excluded.seen OR attention<>excluded.attention OR wake<>excluded.wake",
+                    params![node, now, attention, wake],
                 )?;
                 result = db
                     .query_row(
