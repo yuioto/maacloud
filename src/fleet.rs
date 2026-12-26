@@ -1,4 +1,5 @@
 //! Reconcile named, persistent seats. Never clone an account to fill capacity.
+mod host;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -12,6 +13,13 @@ use std::{
     path::Path,
     thread,
     time::{Duration, Instant},
+};
+use std::{
+    fs,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Deserialize)]
@@ -235,4 +243,30 @@ impl Fleet {
         }
         self.elastic.rotate_left(rotate);
     }
+}
+
+pub fn run(url: &str, dir: &Path, path: &Path) -> Result<()> {
+    let url = url.trim_end_matches('/');
+    let cfg: Config = serde_json::from_slice(&fs::read(path)?)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+        signal_hook::flag::register(sig, Arc::clone(&stop))?;
+    }
+    let mut fleet = Fleet::load(url, dir, &cfg, "agent")?;
+    let mut runtime = host::Host::new(url, dir)?;
+    eprintln!(
+        "Fleet ready. Fixed {}, elastic capacity {}",
+        fleet.fixed.len(),
+        fleet.limit
+    );
+    while !stop.load(Ordering::Relaxed) {
+        fleet.reconcile(&mut runtime);
+        for _ in 0..cfg.poll_seconds * 10 {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    Ok(())
 }

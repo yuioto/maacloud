@@ -15,6 +15,7 @@ maacloud respond URL RESPONDER_PROFILE [MODEL.json] [--once]
 maacloud serve RELAY_DIR [BIND]
 maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE [--idle-seconds N]
+maacloud fleet URL PROFILE_DIR FLEET.json
 maacloud call URL CLIENT_PROFILE JSON
 maacloud seen URL CLIENT_PROFILE";
 const LAUNCH_HELP: &str = r#"maacloud launch GAME_PROFILE.json
@@ -76,6 +77,9 @@ fn main() -> Result<()> {
         ["ui", url, root] => maacloud::ui::start(url, Path::new(root), 8787)?,
         ["ui", url, root, port] => maacloud::ui::start(url, Path::new(root), port.parse()?)?,
         ["agent", url, path] => agent::run(url, Path::new(path))?,
+        ["fleet", url, dir, config] => {
+            maacloud::fleet::run(url, Path::new(dir), Path::new(config))?
+        }
         ["agent", url, path, "--idle-seconds", seconds] => {
             agent::managed(url, Path::new(path), Some(seconds.parse()?), None)?
         }
