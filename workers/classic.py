@@ -53,6 +53,11 @@ def classic(cfg, job):
         )
         if not tasks or any(t["type"] not in allowed for t in tasks):
             raise ValueError("task outside local policy")
+        mode = cfg.get("maa_touch_mode", "adb")
+        if mode not in ("adb", "minitouch", "maatouch", "MaaFwAdb"):
+            raise ValueError("unknown local MaaCore touch mode")
+        if not api("SetInstanceOption", boolean, handle, integer, text)(instance, 2, mode.encode()):
+            raise RuntimeError("MaaCore touch mode unavailable")
         connect = api("Connect", boolean, handle, text, text, text)
         if not connect(
             instance,
