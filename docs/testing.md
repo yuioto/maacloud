@@ -15,7 +15,7 @@ python3 tests/network.py
 ```
 
 - standalone clears PATH for the service process, starts the embedded coordinator, console, and execution node, and runs a mock task through the local authorization API.
-- network starts separate processes, checks status, stops tasks, reads encrypted receipts, and verifies that the control plane's SQLite database contains none of the test plaintext.
+- network starts separate processes, checks status, stops tasks, reads encrypted receipts, and verifies that the control plane's SQLite database contains none of the test plaintext. It also rejects a duplicate Agent, stops the coordinator, verifies that a local schedule completes offline, then restores the service and checks the run ID.
 - Rust tests cover signatures, tampering, incorrect recipients, expiration, reply binding, replay, isolation between nodes, database restarts, and offline scheduling.
 
 ## Real Wayland and browser tests
@@ -26,11 +26,14 @@ First build [rrwl](https://github.com/yuioto/rrwl) in release mode in a sibling 
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt playwright
 export CHROME=/usr/bin/google-chrome-stable
+.venv/bin/python tests/adb.py
 .venv/bin/python tests/engines.py
 .venv/bin/python tests/browser.py
 ```
 
-The engine test runs the test project's DirectHit and Click through MaaFramework in an isolated window. The browser test also checks browser forms, logs, WebRTC video, held keys and their release on disconnect, and the layout at 390 pixels wide.
+The adb test uses a temporary script to simulate a 720p device and checks the screenshot and tap commands issued by the real MaaFramework engine. With MAA_ROOT set, it also invokes a real MaaCore Custom task using the AwardCheckSkip no-op from the v6.17.5 resources. No Android device is required.
+
+The engines test runs DirectHit and Click through MaaFramework in an isolated window, then forcibly terminates the test process to verify that rrwl automatically releases input. The browser test switches between two nodes and checks forms, adding and deleting schedules, logs, WebRTC video, held keys and their release on disconnect, simulated Android taps, and the layout at 390 pixels wide.
 
 ## External projects
 

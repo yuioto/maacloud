@@ -13,6 +13,7 @@ Install the full MaaCore directory for your system, including the native library
   "adb": "/usr/bin/adb",
   "serial": "127.0.0.1:5555",
   "adb_config": "General",
+  "maa_touch_mode": "adb",
   "maa_tasks": ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award"]
 }
 ```
@@ -23,7 +24,9 @@ First check resources with `{"action":"start","engine":"inspect","target":"maa"}
 {"action":"start","engine":"maa","tasks":[{"type":"Fight","params":{"stage":"1-7","times":1}}]}
 ```
 
-The node restricts task types locally. Available parameters and stages depend on the [MAA integration API](https://docs.maa.plus/zh-cn/protocol/integration.html) and the local version. Grant control of the node only to people you trust.
+The console shows only the task types allowed by the node. Sanity farming defaults to one run with zero Sanity Potions and zero Originite Prime. The recruitment example only evaluates tags. Switching tasks regenerates the JSON parameters. Check the client version and task details before starting. Available parameters and stages depend on the [MAA integration API](https://docs.maa.plus/zh-cn/protocol/integration.html) and the local version.
+
+The default maa_touch_mode is adb. Depending on the device, you can switch to minitouch, maatouch, or MaaFwAdb. These alternatives may need to write helper programs to the device. Enable them only as needed.
 
 ## MaaFramework and MaaEnd
 
@@ -51,6 +54,8 @@ Most projects can use the environment above. The extensions in **MaaEnd Linux v2
 ```
 
 If worker_python or media_python is unset, the node uses python, then falls back to python3. Most projects can omit framework_dir. Enable trust_agents only after verifying the sources of the local package and its subprocesses. Allowed project programs reside in the project directory. Explicitly map interpreters to absolute paths in the node's local interpreters field, for example `{"python":"/opt/worker/bin/python"}`. Pre-tasks must be listed by name in allow_pretasks and selected in the task or preset.
+
+MaaFramework selects ADB methods automatically by default. To require standard ADB capture and input, set `"adb_capture":"Encode"` and `"adb_input":"AdbShell"` on the node. Both fields use enum names from the installed MaaFramework Python bindings and are independent of MaaCore's maa_touch_mode.
 
 | Action | Example request |
 |---|---|
@@ -86,6 +91,8 @@ When using the repository's test project, adjust the paths for your system. The 
 ```
 
 With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl supports only wl_shm clients, so some games that require a GPU cannot run directly on it. A browser using software rendering can connect as a regular Wayland application. The platform does not automatically start containers or browsers or sign in to games.
+
+Use a version of rrwl that supports `guard`. The input process opens a guard connection when it sends its first keyboard or mouse event. If it exits unexpectedly, the compositor releases the keys and mouse buttons held in that window. Operators should still avoid competing for the same seat. In the rrwl repository, run `scripts/check-web.py` to verify that Chrome runs as a Wayland client, repaints, and accepts input.
 
 Set video to rrwl or adb. By default, allow_control is off. When enabled, authorized users can take control after stopping automation. Click the video to give it keyboard focus. rrwl supports left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, restart the task manually. Each node accepts one video session at a time, for up to five minutes.
 
