@@ -4,6 +4,7 @@ const token = location.hash.slice(1) || sessionStorage.getItem('access');
 if (token) sessionStorage.setItem('access', token);
 history.replaceState(null, '', '/');
 let selected = '', project, current, capabilities, refreshing = false;
+let refreshAgain = false, formVersion = 0;
 
 function notice(text = '') {
   $('alert').textContent = text;
@@ -61,7 +62,8 @@ function logButton(id, text='Log') {
   });
 }
 async function refresh() {
-  if (!selected || refreshing) return;
+  if (!selected) return;
+  if (refreshing) { refreshAgain = true; return; }
   refreshing = true;
   try {
     const {online} = await call({action:'seen'});
@@ -102,7 +104,13 @@ async function refresh() {
             await call({action:'unschedule',id:p.id}); await refresh();
           }));
     }
-  } finally { refreshing = false; }
+  } finally {
+    refreshing = false;
+    if (refreshAgain) {
+      refreshAgain = false;
+      await refresh();
+    }
+  }
 }
 const params = obj => { $('params').value = JSON.stringify(obj,null,2); };
 function renderClassic() {
@@ -150,6 +158,7 @@ function renderClassic() {
   select.onchange();
 }
 async function changeEngine() {
+  const version = ++formVersion;
   notice();
   $('choices').replaceChildren();
   const engine = $('engine').value;
@@ -165,8 +174,9 @@ async function changeEngine() {
   }
   if (engine === 'maafw') {
     params({tasks:[]});
-    project = await call({action:'catalog'});
-    if ($('engine').value !== 'maafw') return;
+    const catalog = await call({action:'catalog'});
+    if (version !== formVersion) return;
+    project = catalog;
     renderCatalog();
     if (['ADB','CloudADB'].includes(project.controller) && !capabilities?.adb) notice('Project loaded. Set the ADB serial in local.json on the node before running game tasks.');
   }
@@ -197,6 +207,7 @@ action($('saveRecipe'), async()=>{
 function editRecipe(request) {
   const {engine,timeout,action:op,...body}=request;
   if (op!=='start') throw Error('Invalid recipe');
+  ++formVersion;
   $('engine').value=engine;
   $('timeout').value=timeout??'';
   $('choices').replaceChildren(element('label','Recipe loaded. Review the parameters.'),
@@ -205,13 +216,18 @@ function editRecipe(request) {
   $('params').focus();
 }
 action($('loadRecipe'), async()=>{
+  const version=++formVersion;
   const name=$('recipes').value;
-  editRecipe(await call({action:'template_get',name}));
+  const saved=await call({action:'template_get',name});
+  if (version!==formVersion) return;
+  editRecipe(saved);
   $('recipeName').value=name;
 });
 action($('appendRecipe'), async()=>{
   const base=job();
+  const version=++formVersion;
   const extra=await call({action:'template_get',name:$('recipes').value});
+  if (version!==formVersion) return;
   if (base.engine!==extra.engine || !Array.isArray(base.tasks) || !Array.isArray(extra.tasks)
       || base.preset || extra.preset || base.global || extra.global || base.pretask || extra.pretask) {
     throw Error('Append requires task lists for the same engine without presets, global options or pre-tasks.');
@@ -245,6 +261,7 @@ action($('schedule'), async () => {
 action($('refresh'), refresh);
 $('hide').onclick = () => { $('logs').hidden = true; };
 $('engine').onchange = () => changeEngine().catch(e => notice(e.message));
+for (const id of ['choices','params']) $(id).oninput = () => { ++formVersion; };
 async function selectNode() {
   selected = $('nodes').value;
   current = project = capabilities = null;
@@ -257,6 +274,9 @@ async function selectNode() {
   $('logs').hidden = $('plansBox').hidden = true;
   $('log').textContent = $('runs').textContent = '';
   $('online').textContent = 'Connecting';
+  $('online').classList.remove('ok');
+  $('busy').textContent = '';
+  mediaState(false,'Disconnected');
   await changeEngine();
   await refresh();
 }
