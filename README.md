@@ -13,9 +13,9 @@ cargo build --locked --release
 
 Open the local link printed in the terminal and choose a mock task under “New task”. When it finishes, click “Log”. By default, MaaCloud stores identities and the database in the state subdirectory of the current directory. The UI listens on 127.0.0.1:8787. Use `maacloud standalone /path/to/state 8790` to change the directory and port. Keep the link and local files private.
 
-A single executable bundles the web UI, SQLite, and node adapter scripts. Mock tasks run without Python. Install the actual engines, project packages, ADB, and media codec dependencies on each node as needed. The repository excludes game accounts, commercial assets, and third-party engines.
+A single executable bundles the web UI, SQLite, Rust node adapters, and a WebRTC video encoder. Classic MAA, PI v2, and remote control all work without Python. The execution node uses locally installed engine libraries, project resources, extensions, ADB, or display services as needed. The repository excludes games, accounts, and third-party engines.
 
-If you already have MAA or MaaEnd, [reuse your local installation with maacloud setup](docs/engines.md#reuse-an-existing-installation). For an existing Linux game window, choose X11, XWayland, or rrwl in the [local window settings](docs/engines.md#linux-windows). Test read-only capture first and verify the target before enabling input. Launch the game locally yourself. The node needs no gaming platform login.
+If you already have MAA or MaaEnd, [reuse your local installation with maacloud setup](docs/engines.md#reuse-an-existing-installation). For an existing Linux game window, choose X11, XWayland, or rrwl in the [local window settings](docs/engines.md#linux-windows). Test read-only capture first and verify the target before enabling input. By default, you keep using your own launcher. You can also configure the node to [launch local games on demand](docs/engines.md#launch-local-games-on-demand) without linking a gaming platform account.
 
 ## Unattended operation
 
@@ -26,6 +26,7 @@ Prepare the authorized device and game environment, check the resources, then ve
 - [Directory layout, database, communication, and roadmap](docs/architecture.md)
 - [Pairing, remote deployment, command line, and scheduling](docs/deployment.md)
 - [Classic MAA, MaaEnd, rrwl, and WebRTC](docs/engines.md)
+- [Standalone Rust launcher library and third-party launcher examples](crates/game-launcher/)
 - [Security boundaries and message formats](docs/security.md)
 - [Testing and compatibility](docs/testing.md)
 - [Unattended automation projects and design trade-offs](docs/alternatives.md)
@@ -44,4 +45,4 @@ The current implementation is suitable for personal self-hosting trials on trust
 
 ## License
 
-The original platform code is dual-licensed under MIT or Apache-2.0. Dependencies and external projects retain their own licenses. Follow the terms of use for your games and devices.
+The original platform code is dual-licensed under MIT or Apache-2.0. Dependencies and external projects retain their own licenses. The build compiles OpenH264 from source. Before redistributing binaries, read the [OpenH264 FAQ](https://www.openh264.org/faq.html) and check the applicable licensing terms. Follow the terms of use for your games and devices.

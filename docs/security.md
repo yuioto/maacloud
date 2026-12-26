@@ -37,5 +37,10 @@
   software. Worker process separation helps recover from faults. It provides
   no OS sandbox. Use an unprivileged account, private directories and local
   policy, especially when enabling custom agents or running multiple users.
+* A game profile is executable configuration. Protect its file and parent
+  directory, the executable, working directory and environment overrides.
+  Only the local operator selects the profile. Signed desktop jobs may
+  trigger that launch when no matching window exists. Use a dedicated
+  display. A window title or a predicted rrwl ID cannot authenticate a client.
 * Report issues privately to the repository owner. Do not include live
   credentials, game data or screenshots in public reports.

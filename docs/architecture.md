@@ -1,6 +1,6 @@
 # Architecture and protocol
 
-MaaCloud uses one Rust crate and one executable. For a distributed deployment, copy the binary and the appropriate configuration to each role’s host. Standalone mode runs all three roles in one process with the same signatures, encrypted queue, and execution path.
+The Rust workspace contains the main MaaCloud program and a launcher library that other projects can use independently. For a distributed deployment, copy the same executable and the appropriate configuration to each role’s host. Standalone mode runs all three roles in one process with the same signatures, encrypted queue, and execution path.
 
 ## Source layout
 
@@ -11,14 +11,18 @@ MaaCloud uses one Rust crate and one executable. For a distributed deployment, c
 | src/http.rs, src/queue.rs | HTTP protocol, short-lived message delivery, heartbeats, and leases |
 | src/agent.rs, src/runner.rs, src/schedule.rs, src/templates.rs | Exclusive node access, process management, offline schedules, and templates |
 | src/ui.rs, web/ | Trusted local signing service and embedded web UI |
-| src/media.rs, workers/media.py | Session authorization, WebRTC, and input from the client |
-| workers/classic.py | Classic MaaCore C API |
-| workers/staffing.py | Read-only checks of visible staffing counts in the base overview on the Chinese PC client |
-| workers/playtools.py, viewport.py | In-process MaaCore desktop controller, image scaling, and click coordinate conversion |
-| workers/pi.py, catalog.py, framework.py | PI v2 parsing, form data, and MaaFW calls |
-| workers/display.py | rrwl screen capture, input, and cleanup on disconnect |
-| workers/x11.py | Locating one X11 or XWayland window from local settings, capturing frames, and directing input to that window |
+| crates/game-launcher, src/runner/game.rs | Local launch settings, process ownership, and window reuse |
+| src/native/mod.rs | Child process entry point, node liveness monitoring, and device locking |
+| src/media.rs, src/native/media/ | Session authorization, WebRTC, H.264 encoding, and input from the client |
+| src/native/classic/ | MaaCore C API, callbacks, safeguards for PC recognition, and read-only staffing checks |
+| src/native/desktop/ | PlayTools, image scaling, and click coordinate conversion |
+| src/native/pi/, src/native/framework/ | PI v2 parsing, forms, MaaFW Rust bindings, and local extensions |
+| src/native/display/ | Screen capture, input, and cleanup on disconnect for rrwl, X11, and ADB |
 | tests/ | Rust unit tests, protocol tests, and acceptance tests with real processes and browsers |
+
+The node runs engines and media sessions in private child processes of the same executable. Tasks and configuration pass through standard input. Each child owns its engine handles, so an abnormal exit leaves no engine libraries loaded in the coordinator or long-running node. The node terminates managed tasks when it exits. After an unexpected interruption, the restarted node uses file locks to keep an old task that is still exiting and a new task from controlling the device at the same time.
+
+Game processes and task processes have separate lifetimes. With a locally configured launch file, the node checks whether the game is running before an authorized window task and starts it if needed. Without a launch file, it skips this step. A game process can serve multiple tasks. External launchers retain control of the windows they started.
 
 ## Persistence
 
