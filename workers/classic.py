@@ -254,7 +254,10 @@ def _pc_home_scale(frame, resources):
             region = reduced(home.crop(box))
             small = distance(region, reduced(label, 0.91))
             normal = distance(region, reduced(label))
-        if min(small, normal) < 25 and abs(small - normal) > 6:
+        # High-contrast text can incur a large error after subpixel shifts.
+        # Require both a close match and a clear lead over the other scale.
+        best, other = sorted((small, normal))
+        if best < 35 and other - best > max(6, other * 0.2):
             votes.append(90 if small < normal else 100)
     if len(votes) >= 2 and len(set(votes)) == 1:
         return votes[0]
