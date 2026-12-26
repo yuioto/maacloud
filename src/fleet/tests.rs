@@ -30,12 +30,16 @@ fn named_capacity_is_explicit_and_bounded() -> Result<()> {
 
 struct Fake {
     unknown: bool,
+    failed: bool,
     started: Vec<String>,
 }
 
 impl Runtime for Fake {
     fn state(&mut self, node: &str) -> Result<State> {
         ensure!(!self.unknown || node != "b", "unknown state");
+        if self.failed && node == "b" {
+            return Ok(State::Failed);
+        }
         Ok(State::Stopped)
     }
     fn due(&self, _: &str) -> Result<bool> {
@@ -61,6 +65,7 @@ fn uncertain_slots_reserve_capacity_and_contenders_take_turns() -> Result<()> {
     let mut f = Fleet::load("http://127.0.0.1:1", dir.path(), &cfg, "fleet")?;
     let mut runtime = Fake {
         unknown: true,
+        failed: false,
         started: vec![],
     };
     f.reconcile(&mut runtime);
@@ -70,6 +75,12 @@ fn uncertain_slots_reserve_capacity_and_contenders_take_turns() -> Result<()> {
         f.reconcile(&mut runtime)
     }
     assert_eq!(runtime.started, ["a", "b", "c", "a"]);
+    runtime.failed = true;
+    f.reconcile(&mut runtime);
+    assert_eq!(runtime.started.len(), 4);
+    runtime.failed = false;
+    f.reconcile(&mut runtime);
+    assert_eq!(runtime.started[4], "c");
     Ok(())
 }
 

@@ -124,7 +124,9 @@ impl Seat {
             Ok(State::Running) => None,
             Ok(State::Failed) => {
                 self.failed();
-                Some(false)
+                // A deletion request can still be pending. Release this
+                // slot only after the driver confirms the worker is gone.
+                None
             }
             Ok(State::Stopped) => Some(Instant::now() >= self.retry),
             Err(_) => {
