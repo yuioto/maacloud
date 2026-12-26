@@ -99,6 +99,34 @@ def drain(connection):
 
 
 class DirectedWindow(unittest.TestCase):
+    def test_pinned_window_and_geometry(self):
+        with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
+            from workers.x11 import X11Window
+
+            title = "Duplicate title"
+            target = window(connection, 80, title, 0xA42326)
+            target.set_wm_class("fixture", "First")
+            target.change_property(
+                connection.intern_atom("_NET_WM_PID"), connection.intern_atom("CARDINAL"), 32, [7]
+            )
+            other = window(connection, 540, title, 0xCB4508)
+            connection.sync()
+            cfg = {"x11": {"title": title, "class": "First", "pid": 7, "id": target.id}}
+            for key, wrong in (
+                ("title", "Duplicate"),
+                ("class", "Second"),
+                ("pid", 8),
+                ("id", other.id),
+            ):
+                with self.assertRaises(RuntimeError):
+                    X11Window({"x11": {**cfg["x11"], key: wrong}})
+            with closing(X11Window(cfg)) as view:
+                self.assertEqual(view.capture()[80, 80].tolist(), [0xA4, 0x23, 0x26, 255])
+                target.configure(width=321)
+                connection.sync()
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    view.capture()
+
     def test_capture_and_input(self):
         with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
             from workers.x11 import X11Window
