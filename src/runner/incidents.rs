@@ -17,7 +17,7 @@ pub(super) fn install(db: &Connection) -> Result<()> {
             actor TEXT, decision TEXT, decided INTEGER, probe TEXT UNIQUE, reviewed INTEGER);
         CREATE INDEX IF NOT EXISTS incident_queue ON incidents(reviewed,decision);
         CREATE TEMP TRIGGER run_failure AFTER UPDATE OF state ON runs
-        WHEN NEW.state IN ('failed','timed_out','unknown') AND OLD.state='running'
+        WHEN NEW.state IN ('failed','timed_out','unknown','stalled') AND OLD.state='running'
             AND NOT EXISTS (SELECT 1 FROM incidents WHERE probe=NEW.id)
         BEGIN
             INSERT INTO incidents(id,engine,kind,raised) VALUES(NEW.id,NEW.engine,NEW.state,unixepoch());
@@ -39,6 +39,9 @@ pub(super) fn install(db: &Connection) -> Result<()> {
             WHERE id=OLD.last AND decision IS NULL AND reviewed IS NULL
                AND kind IN ('failed','start_failed');
         END;")?;
+    if !db.column_exists(None, "incidents", "phase")? {
+        db.execute_batch("ALTER TABLE incidents ADD COLUMN phase TEXT NOT NULL DEFAULT 'worker'")?;
+    }
     Ok(())
 }
 
@@ -91,7 +94,12 @@ impl Runner {
                 choices.push("probe");
             }
         }
-        Ok(json!({"id":id,"engine":engine,"kind":kind,"choices":choices}))
+        let phase: String =
+            self.db
+                .query_one("SELECT phase FROM incidents WHERE id=?", [&id], |r| {
+                    r.get(0)
+                })?;
+        Ok(json!({"id":id,"engine":engine,"kind":kind,"phase":phase,"choices":choices}))
     }
 
     pub(super) fn respond(&mut self, id: &str, decision: &str) -> Result<Value> {
@@ -132,7 +140,7 @@ impl Runner {
 
     pub(super) fn incident_history(&self) -> Result<Value> {
         let mut q=self.db.prepare(
-            "SELECT i.id,i.engine,i.kind,i.raised,i.actor,i.decision,i.decided,i.probe,r.state,i.reviewed
+            "SELECT i.id,i.engine,i.kind,i.raised,i.actor,i.decision,i.decided,i.probe,r.state,i.reviewed,i.phase
              FROM incidents i LEFT JOIN runs r ON r.id=i.probe
              ORDER BY i.reviewed IS NULL DESC,i.rowid DESC LIMIT 30")?;
         let rows = q
@@ -148,6 +156,7 @@ impl Runner {
                     "probe":r.get::<_,Option<String>>(7)?,
                     "probe_state":r.get::<_,Option<String>>(8)?,
                     "reviewed":r.get::<_,Option<i64>>(9)?,
+                    "phase":r.get::<_,String>(10)?,
                 }))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

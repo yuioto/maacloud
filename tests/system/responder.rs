@@ -79,7 +79,7 @@ fn model_sees_only_enums_and_never_supplies_commands() -> Result<()> {
     assert_eq!(node.finished(&run)?["state"], "failed");
     assert_eq!(
         reply("probe")?,
-        json!({"engine":"maa","kind":"failed","choices":["review","probe"]})
+        json!({"engine":"maa","kind":"failed","phase":"resources","choices":["review","probe"]})
     );
     let after = until(10, || {
         let state = node.status()?;
@@ -109,5 +109,39 @@ fn model_sees_only_enums_and_never_supplies_commands() -> Result<()> {
     assert_eq!(node.status()?["incidents"][0]["decision"], "review");
     assert!(service()?.wait(8)?.success());
     assert!(server.try_recv()?.is_none());
+    Ok(())
+}
+
+#[test]
+#[ignore = "uses a loopback relay and a deliberately unready synthetic device"]
+fn stalled_native_task_releases_device_before_handoff() -> Result<()> {
+    let tmp = crate::dir::private()?;
+    let node = Node::new(tmp.path(), "stalled")?;
+    let mut cfg = adb::setup(&node.local)?;
+    cfg["maa"] = json!(node.local.join("unused"));
+    cfg["wait_ready_seconds"] = 30.into();
+    cfg["stall_seconds"] = 1.into();
+    fs::write(node.local.join("local.json"), cfg.to_string())?;
+    fs::write(node.local.join("booting"), "")?;
+    let _agent = node.start()?;
+    node.call(
+        json!({"action":"schedule","first":now()?+2,"every":60,"count":2,
+        "job":{"action":"start","engine":"maa","tasks":[{"type":"Award"}]}}),
+    )?;
+    let status = until(10, || {
+        let s = node.status()?;
+        Ok((s["runs"][0]["state"] == "stalled").then_some(s))
+    })?;
+    assert_eq!(status["busy"], false);
+    assert_eq!(status["incidents"][0]["phase"], "device");
+    assert_eq!(status["plans"][0]["paused"], true);
+    let lease = fs::File::open(node.local.join("workers.lock"))?;
+    lease.try_lock()?;
+    assert!(!node.local.read_dir()?.any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".progress-")
+    }));
     Ok(())
 }

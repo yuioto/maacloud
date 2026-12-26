@@ -1,4 +1,5 @@
 //! Summarize v6.17.5 callbacks without writing raw details, task parameters or user data.
+use crate::native::progress;
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::{
@@ -69,6 +70,9 @@ struct State {
 
 impl State {
     fn record(&mut self, code: i32, raw: &[u8], log: &mut impl Write) {
+        if matches!(code, 10002 | 20002) {
+            progress::step();
+        }
         match code {
             3 => self.complete = true,
             0 | 1 | 10000 | 10004 => {
@@ -100,6 +104,7 @@ impl State {
                 if code == 10001 {
                     rooms.clear();
                 } else if code == 10002 && !rooms.is_empty() {
+                    progress::phase("staffing_conflict");
                     for (name, index) in rooms.iter() {
                         let _ = writeln!(
                             log,
@@ -132,6 +137,7 @@ impl State {
             let task = data["task"].as_str()?;
             match (chain, task) {
                 ("Infrast", "InfrastDormDoubleConfirmButton") if self.pending.is_some() => {
+                    progress::phase("staffing_conflict");
                     let _ = writeln!(
                         log,
                         "MaaCore Infrast blocked a second confirmation due to a staffing conflict"
@@ -141,13 +147,16 @@ impl State {
                     );
                 }
                 ("Fight", "FightMissionFailed" | "FightMissionFailedAndStop") => {
+                    progress::phase("battle_failed");
                     let _ = writeln!(log, "MaaCore Fight Battle failed");
                     return Some("Battle failed. Check Auto-Deploy and the battle log");
                 }
                 ("Fight", "PrtsErrorConfirm") if self.at_limit.is_some() => {
+                    progress::phase("auto_deploy");
                     return Some("Auto-Deploy error. Check the battle status");
                 }
                 ("Fight", "CloudRepeatStop") if self.at_limit == Some(false) => {
+                    progress::phase("auto_deploy");
                     return Some(
                         "Auto-Deploy indicator was not confirmed after battle. Further battles stopped",
                     );

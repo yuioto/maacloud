@@ -105,6 +105,8 @@ pub(crate) fn preflight_game(cfg: &Value, job: &Value) -> Result<()> {
 }
 
 pub fn run(cfg: &Value, job: &Value) -> Result<()> {
+    use super::progress;
+    progress::phase("resources");
     let root = Path::new(cfg["project"].as_str().context("missing PI project")?).canonicalize()?;
     let project = Project::load(cfg)?;
     let dir = library_dir(&root, cfg)?;
@@ -121,19 +123,29 @@ pub fn run(cfg: &Value, job: &Value) -> Result<()> {
     }
     let plan = project.plan(job)?;
     let mut programs = Programs::resolve(&root, cfg, &project, job)?;
+    progress::phase("connection");
     let ctrl = controllers::open(cfg, &dir, project)?;
+    progress::phase("extensions");
     programs.prepare()?;
+    progress::phase("connection");
     ensure!(
         ctrl.wait(ctrl.post_connection()?).succeeded(),
         "controller connection failed"
     );
+    progress::phase("extensions");
     let _agents = programs.connect(&resource)?;
     // Drop in reverse order. The tasker must release all borrowed handles
     // before the extension clients, controller and resource go away.
     let tasker = Tasker::new()?;
     tasker.bind(&resource, &ctrl)?;
     ensure!(tasker.inited(), "tasker binding failed");
+    let _ = tasker.add_context_sink(|message, _| {
+        if message == "Node.PipelineNode.Succeeded" {
+            progress::step()
+        }
+    });
     for (entry, patch) in plan {
+        progress::phase("pipeline");
         println!("starting {entry}");
         ensure!(
             tasker.post_task_json(&entry, &patch)?.wait().succeeded(),

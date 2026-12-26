@@ -17,7 +17,7 @@ fn responder_can_only_consume_one_unmodified_incident() -> Result<()> {
     let event = r.delegated("responder", &json!({"action":"incident"}))?;
     assert_eq!(
         event,
-        json!({"id":"task","engine":"maa","kind":"failed","choices":["review","pause"]})
+        json!({"id":"task","engine":"maa","kind":"failed","phase":"worker","choices":["review","pause"]})
     );
     let req = json!({"action":"respond","id":"task","decision":"pause"});
     assert!(r.delegated("assistant", &req).is_err());

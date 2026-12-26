@@ -6,6 +6,7 @@ mod display;
 mod framework;
 mod media;
 pub(crate) mod pi;
+pub(crate) mod progress;
 pub(crate) use display::prepare_game;
 pub(crate) use framework::preflight_game;
 
@@ -52,6 +53,9 @@ pub fn worker(parent: i32) -> Result<()> {
     );
     let id = field(&message, "id")?;
     ensure!(valid(id), "invalid worker ID");
+    if let Some(path) = message["progress"].as_str() {
+        progress::connect(path)?;
+    }
     if job["action"] == "offer" {
         return media::run(cfg, job, id);
     }
@@ -66,6 +70,7 @@ pub fn worker(parent: i32) -> Result<()> {
         "adb" | "rrwl" if engine == "inspect" => display::wait_ready(cfg, target, true),
         "maa" | "maa_window" => {
             if engine == "maa" || target == "maa_window" {
+                progress::phase("device");
                 display::wait_ready(cfg, cfg["maa_backend"].as_str().unwrap_or("adb"), false)?;
             }
             classic::run(cfg, job)

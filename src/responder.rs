@@ -76,11 +76,19 @@ impl Model {
 fn context(event: &Value) -> Result<Value> {
     let engine = field(event, "engine")?;
     let kind = field(event, "kind")?;
+    let phase = field(event, "phase")?;
+    ensure!(crate::native::progress::valid_phase(phase), "unknown phase");
     ensure!(
         matches!(engine, "maa" | "maafw" | "inspect" | "schedule" | "mock")
             && matches!(
                 kind,
-                "failed" | "start_failed" | "timed_out" | "unknown" | "missed" | "interrupted"
+                "stalled"
+                    | "failed"
+                    | "start_failed"
+                    | "timed_out"
+                    | "unknown"
+                    | "missed"
+                    | "interrupted"
             ),
         "unknown incident"
     );
@@ -93,7 +101,7 @@ fn context(event: &Value) -> Result<Value> {
                 .all(|v| matches!(v.as_str(), Some("pause" | "probe" | "review"))),
         "invalid choices"
     );
-    Ok(json!({"engine":engine,"kind":kind,"choices":choices}))
+    Ok(json!({"engine":engine,"kind":kind,"phase":phase,"choices":choices}))
 }
 
 fn cycle(link: &Link, model: Option<&Model>) -> Result<()> {

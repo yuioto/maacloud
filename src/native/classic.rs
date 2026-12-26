@@ -8,6 +8,7 @@ mod staffing;
 mod vision;
 
 use super::desktop::Bridge;
+use super::progress;
 use anyhow::{Context, Result, bail, ensure};
 use api::Api;
 use events::Events;
@@ -69,6 +70,7 @@ pub fn run(cfg: &Value, job: &Value) -> Result<()> {
 }
 
 fn run_with(cfg: &Value, job: &Value, build_rules: impl FnOnce(&[Value]) -> Value) -> Result<()> {
+    progress::phase("resources");
     let tasks = checked_tasks(cfg, job)?;
     let inspect = tasks.is_empty();
     let root =
@@ -106,6 +108,7 @@ fn run_with(cfg: &Value, job: &Value, build_rules: impl FnOnce(&[Value]) -> Valu
         return Ok(());
     }
     let backend = cfg["maa_backend"].as_str().unwrap_or("adb");
+    progress::phase("connection");
     let connected = match backend {
         "x11" | "rrwl" => {
             ensure!(
@@ -114,7 +117,9 @@ fn run_with(cfg: &Value, job: &Value, build_rules: impl FnOnce(&[Value]) -> Valu
             );
             let window = bridge.insert(Bridge::new(cfg, !inspect)?);
             if pc && (inspect || tasks.iter().any(|t| t["type"] != "Custom")) {
+                progress::phase("recognition");
                 prepare_window(window, &resources, tasks)?;
+                progress::phase("connection");
             }
             let address = window.start()?;
             let connected = instance.connect("MacPlayTools", "", &address, "MacBGR")?;
@@ -176,6 +181,15 @@ fn sequence(
             .get("params")
             .map_or_else(|| "{}".into(), Value::to_string);
         events.begin()?;
+        progress::phase(match kind {
+            "StartUp" => "startup",
+            "Fight" => "battle",
+            "Infrast" => "staffing",
+            "Recruit" => "recruitment",
+            "Mall" => "shopping",
+            "Award" => "rewards",
+            _ => "task",
+        });
         start(kind, &params)?;
         while running() {
             events.poll()?;

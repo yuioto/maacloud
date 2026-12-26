@@ -51,7 +51,7 @@ function row(parent, ...elements) {
   r.append(...elements);
   parent.append(r);
 }
-const states = {running:'Running', succeeded:'Completed', cancelled:'Stopped', failed:'Failed', unknown:'Unknown',timed_out:'Timed out'};
+const states = {running:'Running', succeeded:'Completed', cancelled:'Stopped', failed:'Failed', unknown:'Unknown',timed_out:'Timed out',stalled:'No progress'};
 function elapsed(r) {
   if (!r.ended && r.state!=='running') return '';
   const seconds=Math.max(0,Math.floor((r.ended || Date.now()/1000)-r.started));
@@ -82,7 +82,7 @@ function showIncidents(data) {
       await call({action:'acknowledge',id:item.id});
       await refresh();
     }));
-    row($('incidents'),element('strong',item.engine+' · '+(kinds[item.kind] || item.kind)),
+    row($('incidents'),element('strong',item.engine+' · '+(kinds[item.kind] || item.kind)+(item.phase && item.phase!=='worker' ? ' · '+item.phase.replaceAll('_',' ') : '')),
       element('span',when(item.raised)),element('span',outcome),...actions);
   }
 }

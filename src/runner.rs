@@ -4,6 +4,7 @@ mod delegated;
 mod game;
 mod incidents;
 use crate::identity::{encode, field, random};
+use crate::native::progress::Track;
 use active::Active;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
@@ -23,6 +24,9 @@ pub struct Worker {
 }
 impl Worker {
     pub fn launch(dir: &Path, cfg: &Value, job: &Value) -> Result<Self> {
+        Self::tracked(dir, cfg, job, None)
+    }
+    fn tracked(dir: &Path, cfg: &Value, job: &Value, progress: Option<&Track>) -> Result<Self> {
         let id = encode(random::<16>()?);
         let file = File::create_new(dir.join(format!("{id}.log")))?;
         if job["engine"] == "mock" && job["action"] == "start" {
@@ -83,7 +87,7 @@ impl Worker {
             .take()
             .unwrap()
             .write_all(&serde_json::to_vec(
-                &json!({"local":cfg,"job":job,"id":worker.id}),
+                &json!({"local":cfg,"job":job,"id":worker.id,"progress":progress.map(Track::path)}),
             )?)?;
         Ok(worker)
     }
@@ -139,6 +143,7 @@ pub struct Runner {
     pub cfg: Value,
     pub(crate) session: Option<(Worker, bool)>,
     running: Option<Active>,
+    progress: Option<Track>,
     game: Option<game::Game>,
     assistant: delegated::Assistant,
     pub(crate) db: rusqlite::Connection,
@@ -168,6 +173,12 @@ pub(crate) fn job_label(job: &Value) -> String {
 impl Runner {
     pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
         ensure!(cfg.is_object(), "local.json must be an object");
+        if let Some(limit) = cfg.get("stall_seconds") {
+            ensure!(
+                limit.as_u64().is_some_and(|n| (1..=86400).contains(&n)),
+                "stall_seconds must be 1 to 86400"
+            );
+        }
         // Match the worker's node-local working directory during PI preflight.
         if let Some(project) = cfg["project"].as_str() {
             cfg["project"] = json!(std::path::absolute(dir.join(project))?);
@@ -275,6 +286,7 @@ impl Runner {
             assistant,
             session: None,
             running: None,
+            progress: None,
             game,
             db,
         };
@@ -294,10 +306,18 @@ impl Runner {
         {
             self.session = None;
         }
-        if let Some(w) = &mut self.running
-            && let Some(state) = w.poll(false)?
-        {
-            self.finish(state)?;
+        if let Some(w) = &mut self.running {
+            if let Some(state) = w.poll(false)? {
+                self.finish(state)?;
+            } else if self.progress.as_mut().is_some_and(Track::refresh)
+                && let Some(state) = w.poll(true)?
+            {
+                self.finish(if state == "cancelled" {
+                    "stalled"
+                } else {
+                    state
+                })?;
+            }
         }
         Ok(())
     }
@@ -308,7 +328,14 @@ impl Runner {
                 "UPDATE runs SET state=?,ended=unixepoch() WHERE id=?",
                 [state, &w.id],
             )?;
-            if state == "timed_out" {
+            if let Some(progress) = &mut self.progress {
+                progress.refresh();
+                tx.execute(
+                    "UPDATE incidents SET phase=? WHERE id=?",
+                    [progress.phase(), &w.id],
+                )?;
+            }
+            if matches!(state, "timed_out" | "stalled") {
                 tx.execute(
                     "UPDATE schedules SET paused=1 WHERE last=? AND remaining>0",
                     [&w.id],
@@ -317,6 +344,7 @@ impl Runner {
             tx.commit()?;
         }
         self.running = None;
+        self.progress = None;
         Ok(())
     }
     fn catalog(&self, job: Option<&Value>) -> Result<Value> {
@@ -469,7 +497,10 @@ impl Runner {
                 if let Some(game) = &mut self.game {
                     game.ensure(&mut self.cfg, req)?;
                 }
-                let worker = Worker::launch(&self.dir, &self.cfg, req)?;
+                let progress = matches!(engine, "maa" | "maafw")
+                    .then(|| Track::new(&self.dir, self.cfg["stall_seconds"].as_u64()))
+                    .transpose()?;
+                let worker = Worker::tracked(&self.dir, &self.cfg, req, progress.as_ref())?;
                 let worker = Active::new(worker, timeout)?;
                 self.db.execute(
                     "INSERT INTO runs(id,engine,state,started,label) VALUES(?,?,'running',unixepoch(),?)",
@@ -477,6 +508,7 @@ impl Runner {
                 )?;
                 let reply = json!({"id":worker.id,"state":"running"});
                 self.running = Some(worker);
+                self.progress = progress;
                 Ok(reply)
             }
             "stop" => {
