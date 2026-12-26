@@ -2,6 +2,31 @@
 
 At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. If you need Python 3.12, use an isolated environment and absolute paths. Keep real credentials, device addresses, and project resources out of the repository.
 
+## Reuse an existing installation
+
+Run `maacloud setup ROOT NODE` on the execution node. By default, the command only prints the configuration to the terminal. Review it, then append `--write` to the original command to create `ROOT/agent/NODE/local.json`. The command never runs discovered programs, installs dependencies, or overwrites existing configurations. If a node already has a local.json file, merge the fields you need from the preview and restart the Agent. The node name in standalone mode is `local`.
+
+```sh
+# For a running desktop game, start in read-only mode. Substitute your local paths
+maacloud setup state local --maa /opt/maa --python /opt/worker/bin/python \
+  --x11 'Full window title'
+
+# Use an existing local headless display and the maa-cli data directory
+maacloud setup state local --maa auto --python /opt/worker/bin/python \
+  --rrwl "$XDG_RUNTIME_DIR/rrwl-play/control.sock" --window 1
+
+# Reuse an existing PI project, its Python environment, and an Android device
+maacloud setup state local --project /opt/MaaEnd/interface.json --controller ADB \
+  --python /opt/fw512/bin/python --serial 127.0.0.1:5555 --adb /usr/bin/adb
+```
+
+- `--maa` accepts the path to an installation directory, a library file, or an executable from the same installation. On Linux, `auto` follows the [maa-cli data directory conventions](https://github.com/MaaAssistantArknights/maa-cli/blob/main/crates/maa-dirs/src/lib.rs) to look for MAA_DATA_DIR, XDG_DATA_HOME/maa, or ~/.local/share/maa and uses the lib and resource directories inside it. For a custom resource directory, add `--maa-resource /path/to/resource`. When resources and libraries are installed separately, the generated maa_resource_root points to the parent of resource.
+- `--project` accepts the project root or interface.json. Specify the controller name from the manifest. If the project bundles a maafw shared library, setup records its directory in framework_dir. Extensions, pre-tasks, and remote browser control are disabled by default. Authorize them locally on the node as needed. You can configure both engines in one command.
+- `--python` uses the interpreter from the original virtual environment and preserves symbolic links. Setup only checks that the path exists. Use “Inspect resources or devices” to verify compatibility between the native libraries, runtime environment, and PI version. You can set worker_python and media_python separately as described below.
+- You can keep using your existing launcher or service to manage a game. The Agent connects to an authorized ADB device, an isolated rrwl window, or a specific window in the current X session. The first X11 connection is read-only by default. After verifying the target, use `--input` to generate a configuration that enables input. On rrwl and ADB, signed tasks can control the instance. Browser takeover requires separate local authorization.
+
+After saving one of the sample configurations, run `maacloud standalone state`. For a separate node, follow [Pairing and deployment](deployment.md). Before the first run, stop any other automation controlling the same instance.
+
 ## Wait for the device after boot
 
 Optionally set `"wait_ready_seconds":90` on the node. Before starting a real task, the node waits for the bound Android device to finish booting or the specified rrwl window to be mapped. The range is 0–600 seconds. The default of 0 skips the wait. The wait counts toward the task timeout. Allow enough time for engine loading and execution as well. If the device stays unavailable, the node ends this run without switching devices or repeating any game actions already performed.
