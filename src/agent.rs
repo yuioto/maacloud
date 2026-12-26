@@ -10,6 +10,14 @@ use serde_json::{Value, json};
 use std::{fs::File, path::Path, time::Duration};
 
 pub fn run(url: &str, profile: &Path) -> Result<()> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+        signal_hook::flag::register(sig, Arc::clone(&stop))?;
+    }
     let link = Link::new(url, profile, "agent")?;
     let dir = profile
         .parent()
@@ -30,6 +38,9 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
     let mut backoff = 1;
     let mut pending: Option<(u64, Vec<u8>)> = None;
     loop {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         runner.due()?;
         if let Some((expires, ref reply)) = pending {
             if now()? >= expires || link.post("reply", reply).is_ok() {
@@ -46,7 +57,12 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             }
             Err(e) => {
                 eprintln!("relay unavailable ({e}); retry in {backoff}s");
-                std::thread::sleep(Duration::from_secs(backoff));
+                for _ in 0..backoff * 5 {
+                    if stop.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
                 backoff = (backoff * 2).min(8);
                 continue;
             }
