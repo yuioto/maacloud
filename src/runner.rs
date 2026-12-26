@@ -139,6 +139,7 @@ pub struct Runner {
     pub(crate) session: Option<(Worker, bool)>,
     running: Option<Active>,
     game: Option<game::Game>,
+    assistant: delegated::Assistant,
     pub(crate) db: rusqlite::Connection,
 }
 /// A bounded display name only. Keep task options out of historical summaries.
@@ -224,6 +225,7 @@ impl Runner {
                 "maa_tasks must contain task names"
             );
         }
+        let assistant = delegated::Assistant::take(&mut cfg)?;
         let game = game::Game::load(dir, &mut cfg)?;
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
@@ -264,14 +266,17 @@ impl Runner {
             UPDATE runs SET state='unknown' WHERE state='running';
             COMMIT;",
         )?;
-        Ok(Self {
+        let runner = Self {
             dir: dir.canonicalize()?,
             cfg,
+            assistant,
             session: None,
             running: None,
             game,
             db,
-        })
+        };
+        runner.prepare_assistant()?;
+        Ok(runner)
     }
     pub fn busy(&self) -> bool {
         self.running.is_some() || matches!(self.session, Some((_, true)))
