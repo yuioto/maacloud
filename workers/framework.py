@@ -1,4 +1,12 @@
 """MaaFramework host. Only explicitly trusted local projects may launch agents."""
+
+from typing import TYPE_CHECKING
+
+# These helpers are embedded together by the Rust host.
+if TYPE_CHECKING:
+    from workers.display import Display, rrwl_controller
+    from workers.pi import active, manifest, named, task_plan
+
 import json
 import subprocess
 from pathlib import Path
@@ -38,8 +46,10 @@ def prepare(root, pi, cfg, controller, resource, selections):
                 return
             kind = spec.get("type", "select")
             if kind in ("input", "hotkey"):
-                value = {x["name"]: x.get("default", "") for x in
-                         spec.get("inputs", spec.get("hotkeys", []))}
+                value = {
+                    x["name"]: x.get("default", "")
+                    for x in spec.get("inputs", spec.get("hotkeys", []))
+                }
                 value.update(chosen.get(key, {}))
             else:
                 fallback = [] if kind == "checkbox" else spec["cases"][0]["name"]
@@ -58,9 +68,15 @@ def prepare(root, pi, cfg, controller, resource, selections):
             args.append(json.dumps(values, ensure_ascii=False, separators=(",", ":")))
         # Do not include the arguments in failures or logs.
         try:
-            status = subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    timeout=60, check=False).returncode
+            status = subprocess.run(
+                args,
+                cwd=root,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+                check=False,
+            ).returncode
         except (OSError, subprocess.TimeoutExpired):
             raise RuntimeError("pre-task could not run: " + name) from None
         if status:
@@ -68,10 +84,11 @@ def prepare(root, pi, cfg, controller, resource, selections):
 
 
 def framework(cfg, job):
-    from maa.resource import Resource
-    from maa.toolkit import Toolkit
-    from maa.tasker import Tasker
     from maa.agent_client import AgentClient
+    from maa.resource import Resource
+    from maa.tasker import Tasker
+    from maa.toolkit import Toolkit
+
     root = Path(cfg["project"]).resolve()
     pi = manifest(root)
     controller = cfg["controller"]
@@ -93,8 +110,9 @@ def framework(cfg, job):
     selected, plan = task_plan(pi, controller, resource, job)
     selection = job.get("pretask", {})
     if "pretask" in selected:
-        selection = {t["name"]: t.get("option", {}) for t in selected["pretask"]
-                     if t.get("enabled", True)}
+        selection = {
+            t["name"]: t.get("option", {}) for t in selected["pretask"] if t.get("enabled", True)
+        }
     prepare(root, pi, cfg, controller, resource, selection)
     display = None
     if cfg.get("backend") == "rrwl" or ctrl["type"] == "RRWL":
@@ -102,13 +120,19 @@ def framework(cfg, job):
         device = rrwl_controller(display)
     elif ctrl["type"] == "Adb":
         from maa.controller import AdbController
-        device = AdbController(cfg.get("adb", "adb"), cfg["serial"], config=cfg.get("device_config"))
+
+        device = AdbController(
+            cfg.get("adb", "adb"), cfg["serial"], config=cfg.get("device_config")
+        )
     elif ctrl["type"] == "Win32":
         from maa.controller import Win32Controller
-        from maa.define import MaaWin32ScreencapMethodEnum as Screen, MaaWin32InputMethodEnum as Input
+        from maa.define import MaaWin32InputMethodEnum as Input
+        from maa.define import MaaWin32ScreencapMethodEnum as Screen
+
         w = ctrl["win32"]
-        device = Win32Controller(int(cfg["hwnd"]), Screen[w["screencap"]],
-                                 Input[w["mouse"]], Input[w["keyboard"]])
+        device = Win32Controller(
+            int(cfg["hwnd"]), Screen[w["screencap"]], Input[w["mouse"]], Input[w["keyboard"]]
+        )
     else:
         raise ValueError("no installed adapter for " + ctrl["type"])
     if not device.post_connection().wait().succeeded:
@@ -126,8 +150,13 @@ def framework(cfg, job):
             if not client.bind(bundle):
                 raise RuntimeError("agent bind")
             program = program_path(root, spec["child_exec"], cfg)
-            children.append(subprocess.Popen([program, *spec.get("child_args", []), client.identifier],
-                                             cwd=root, stdin=subprocess.DEVNULL))
+            children.append(
+                subprocess.Popen(
+                    [program, *spec.get("child_args", []), client.identifier],
+                    cwd=root,
+                    stdin=subprocess.DEVNULL,
+                )
+            )
             if not client.connect():
                 raise RuntimeError("agent connection failed")
         if not tasker.bind(bundle, device) or not tasker.inited:

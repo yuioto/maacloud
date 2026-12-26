@@ -1,16 +1,16 @@
 """MaaCore ABI adapter. Paths and ADB serial always come from local policy."""
+
 import ctypes as C
-from pathlib import Path
 import json
 import os
-import signal
 import time
+from pathlib import Path
 
 
 def classic(cfg, job):
     root = Path(cfg["maa"]).resolve()
     if os.name == "nt":
-        dll_path = os.add_dll_directory(str(root))
+        _dll_path = os.add_dll_directory(str(root))
     core = C.CDLL(str(root / ("MaaCore.dll" if os.name == "nt" else "libMaaCore.so")))
     text, handle, boolean, integer = C.c_char_p, C.c_void_p, C.c_uint8, C.c_int32
     callback = C.CFUNCTYPE(None, integer, text, handle)
@@ -47,13 +47,19 @@ def classic(cfg, job):
             print("MaaCore resources ready")
             return
         tasks = job["tasks"]
-        allowed = cfg.get("maa_tasks", ["StartUp", "Fight", "Recruit", "Infrast",
-                                        "Mall", "Award", "Roguelike", "Reclamation"])
+        allowed = cfg.get(
+            "maa_tasks",
+            ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "Roguelike", "Reclamation"],
+        )
         if not tasks or any(t["type"] not in allowed for t in tasks):
             raise ValueError("task outside local policy")
         connect = api("Connect", boolean, handle, text, text, text)
-        if not connect(instance, os.fsencode(cfg.get("adb", "adb")),
-                       cfg["serial"].encode(), cfg.get("adb_config", "General").encode()):
+        if not connect(
+            instance,
+            os.fsencode(cfg.get("adb", "adb")),
+            cfg["serial"].encode(),
+            cfg.get("adb_config", "General").encode(),
+        ):
             raise RuntimeError("ADB connection failed")
         append = api("AppendTask", integer, handle, text, text)
         for t in tasks:

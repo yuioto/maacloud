@@ -1,4 +1,12 @@
 """Input comes from the local supervisor. No remote process arguments."""
+
+from typing import TYPE_CHECKING
+
+# These helpers are embedded together by the Rust host.
+if TYPE_CHECKING:
+    from workers.classic import classic
+    from workers.framework import framework
+
 import json
 import sys
 
