@@ -29,7 +29,7 @@ After saving one of the sample configurations, run `maacloud standalone state`. 
 
 ## Launch local games on demand
 
-By default, the node connects only to games that are already running. To let scheduled tasks open the PC client, save a separate `game.json` file locally. The example below runs an existing foreground client on a dedicated rrwl display. Use absolute paths for your system. For native Wayland clients, simply remove `--xwayland`.
+By default, the node connects only to games that are already running. To let scheduled tasks open the PC client, save a separate `game.json` file locally. The example below runs an existing foreground client on a dedicated rrwl display. Use absolute paths for your system. For native Wayland clients, you can remove `--xwayland`. With the node's `--game` option, you can also set `program` directly to the native Wayland client and keep only the client's arguments. The node selects the display from the control socket and clears the inherited X11 connection.
 
 ```json
 {

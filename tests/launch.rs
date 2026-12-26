@@ -53,6 +53,16 @@ fn until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
 #[test]
 #[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires zenity"]
 fn signed_tasks_launch_once_and_follow_owned_restarts() -> Result<()> {
+    exercise(true)
+}
+
+#[test]
+#[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires zenity"]
+fn native_wayland_uses_the_bound_display_without_a_wrapper() -> Result<()> {
+    exercise(false)
+}
+
+fn exercise(wrapper: bool) -> Result<()> {
     let rrwl = fs::canonicalize(env::var("RRWL_BIN")?)?;
     let framework = fs::canonicalize(env::var("MAAFW_BINARY_PATH")?)?;
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
@@ -87,11 +97,16 @@ fn signed_tasks_launch_once_and_follow_owned_restarts() -> Result<()> {
             .status()?
             .success()
     );
-    let profile = json!({
+    let mut profile = json!({
         "program":rrwl,
         "args":["run","--","/usr/bin/zenity","--info","--text=private fixture","--timeout=90"],
-        "env":{"GDK_BACKEND":"wayland","GSK_RENDERER":"cairo","RRWL_SOCKET":"/wrong/socket"}
+        "env":{"GDK_BACKEND":"wayland","GSK_RENDERER":"cairo","RRWL_SOCKET":"/wrong/socket",
+            "WAYLAND_SOCKET":"55555","WAYLAND_DISPLAY":"invalid","XDG_RUNTIME_DIR":"/missing"}
     });
+    if !wrapper {
+        profile["program"] = json!("/usr/bin/zenity");
+        profile["args"] = json!(["--info", "--text=private fixture", "--timeout=90"]);
+    }
     fs::write(root.join("game.json"), profile.to_string())?;
     ensure!(
         node()
