@@ -223,7 +223,30 @@ fn exercise(mode: Mode) -> Result<()> {
     );
     until(|| Ok(info()?["window_count"] == 0))?;
     std::thread::sleep(Duration::from_millis(300));
-    run(job)?;
+    if mode == Mode::Xwayland {
+        // The node must be able to start the next instance without a relay,
+        // a browser, a GUI login session or a second dispatch.
+        let first = maacloud::identity::now()? + 4;
+        let plan = call(json!({"action":"schedule","first":first,"job":job}))?;
+        relay.0.kill()?;
+        relay.0.wait()?;
+        ensure!(maacloud::identity::now()? < first && info()?["window_count"] == 0);
+        let db = rusqlite::Connection::open_with_flags(
+            root.join("agent/fixture/jobs.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        until(|| {
+            let count: i64 = db.query_one(
+                "SELECT count(*) FROM schedules s JOIN runs r ON s.last=r.id
+                 WHERE s.id=? AND s.remaining=0 AND r.engine='maafw' AND r.state='succeeded'",
+                [plan["id"].as_str().unwrap()],
+                |r| r.get(0),
+            )?;
+            Ok(count == 1)
+        })?;
+    } else {
+        run(job)?;
+    }
     ensure!(info()?["next_window_id"] == 3);
     agent.shutdown()?;
     until(|| Ok(info()?["window_count"] == 0))?;
