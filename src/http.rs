@@ -1,9 +1,9 @@
 //! Small HTTP boundary shared by the relay and trusted loopback UI.
 use crate::{
     Ticket,
-    identity::{Identity, digest, encode, field, now, random, read, valid},
+    identity::{Identity, digest, encode, now, random, valid},
     open_result,
-    queue::Queue,
+    queue::{LocalRelay, RelayBackend},
     seal,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::{
     io::Read,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tiny_http::{Header, Method, Request, Response, Server};
@@ -73,8 +73,10 @@ pub fn serve(root: &Path, addr: &str) -> Result<()> {
     run_relay(root, Server::http(addr).map_err(|e| anyhow!("{e}"))?)
 }
 fn run_relay(root: &Path, server: Server) -> Result<()> {
-    let root = root.canonicalize()?;
-    let queue = Mutex::new(Queue::load(&root.join("relay.sqlite"))?);
+    serve_with(server, LocalRelay::load(root)?)
+}
+
+pub fn serve_with(server: Server, backend: impl RelayBackend) -> Result<()> {
     run_server(server, move |r| {
         if r.url() == "/health" {
             return Ok(("text/plain", b"ok".to_vec()));
@@ -90,16 +92,9 @@ fn run_relay(root: &Path, server: Server) -> Result<()> {
             "reply" | "poll" => "agent",
             _ => anyhow::bail!("route"),
         };
-        let config = read(&root.join(format!("{node}.secret.json")))?;
-        ensure!(config["node"] == node, "profile");
-        auth(r, field(&config, role)?)?;
+        auth(r, &backend.token_digest(node, role)?)?;
         let input = body(r)?;
-        let output = queue.lock().map_err(|_| anyhow!("database"))?.exchange(
-            node,
-            op,
-            &input,
-            now()? as i64,
-        )?;
+        let output = backend.exchange(node, op, &input, now()? as i64)?;
         Ok(("application/octet-stream", output))
     })
 }

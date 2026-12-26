@@ -117,3 +117,23 @@ fn old_runs_survive_label_migration_and_pending_plans_come_first() -> anyhow::Re
     assert!(!info.to_string().contains("private"));
     Ok(())
 }
+
+#[test]
+fn relay_backend_only_reads_the_requested_role_digest() -> anyhow::Result<()> {
+    use maacloud::{
+        identity::digest,
+        queue::{LocalRelay, RelayBackend},
+    };
+    let dir = tempdir()?;
+    provision(dir.path(), "home")?;
+    let profiles = dir.path().join("relay");
+    let relay = LocalRelay::load(&profiles)?;
+    let client = Identity::load(&dir.path().join("client/home.secret.json"), "client")?;
+    assert_eq!(relay.token_digest("home", "client")?, digest(&client.token));
+    assert_ne!(relay.token_digest("home", "agent")?, digest(&client.token));
+    assert!(relay.token_digest("../client/home", "client").is_err());
+    assert!(relay.token_digest("home", "node").is_err());
+    std::fs::rename(profiles.join("home.secret.json"), profiles.join("disabled"))?;
+    assert!(relay.token_digest("home", "client").is_err());
+    Ok(())
+}

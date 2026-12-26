@@ -1,8 +1,53 @@
 //! Relay state contains packet bytes and routing metadata only.
-use crate::{DOMAIN, HEADER, KEM, MAX_BODY, RESULT, SIG, identity::encode};
-use anyhow::{Result, ensure};
+use crate::{
+    DOMAIN, HEADER, KEM, MAX_BODY, RESULT, SIG,
+    identity::{encode, field, read, valid},
+};
+use anyhow::{Result, anyhow, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+/// The coordination service never needs a signing or decryption key.
+/// Implementations must scope every operation by node and lease polls atomically.
+pub trait RelayBackend: Send + Sync + 'static {
+    fn token_digest(&self, node: &str, role: &str) -> Result<String>;
+    fn exchange(&self, node: &str, op: &str, body: &[u8], now: i64) -> Result<Vec<u8>>;
+}
+
+pub struct LocalRelay {
+    profiles: PathBuf,
+    queue: Mutex<Queue>,
+}
+
+impl LocalRelay {
+    pub fn load(root: &Path) -> Result<Self> {
+        let profiles = root.canonicalize()?;
+        let queue = Mutex::new(Queue::load(&profiles.join("relay.sqlite"))?);
+        Ok(Self { profiles, queue })
+    }
+}
+
+impl RelayBackend for LocalRelay {
+    fn token_digest(&self, node: &str, role: &str) -> Result<String> {
+        ensure!(
+            valid(node) && matches!(role, "client" | "agent"),
+            "invalid profile"
+        );
+        let profile = read(&self.profiles.join(format!("{node}.secret.json")))?;
+        ensure!(profile["node"] == node, "profile");
+        Ok(field(&profile, role)?.to_owned())
+    }
+
+    fn exchange(&self, node: &str, op: &str, body: &[u8], now: i64) -> Result<Vec<u8>> {
+        self.queue
+            .lock()
+            .map_err(|_| anyhow!("database"))?
+            .exchange(node, op, body, now)
+    }
+}
 
 pub struct Queue(Connection);
 
