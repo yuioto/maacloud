@@ -40,6 +40,23 @@ To test unattended operation with real engines and a simulated device, run `MAA_
 
 The engines test checks that an isolated rrwl window is mapped, runs DirectHit and Click through MaaFramework, then forcibly terminates the test process to verify that rrwl automatically releases input. The browser test switches between two nodes and checks forms, multi-select limits, saving and appending templates, creating daily schedules, pausing and resuming them, skipping one run, and keeping schedules intact after their templates are deleted. It also checks logs, WebRTC video, held keys and their release on disconnect, simulated Android taps, and the layout at 390 pixels wide. A schedule comes due while another task is running so the test can verify that it cannot interrupt a takeover and that the pending job can run after disconnection.
 
+## Isolated XWayland windows
+
+On Linux, install Xwayland and libxcb and reuse the browser test environment above. The tests use a private Xauthority file and a temporary rrwl display, so they require no actual game window. Before running them, verify that MAACLOUD and RRWL_BIN point to the builds under test.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python tests/x11.py
+.venv/bin/python tests/desktop.py
+# With MaaCore v6.17.5 installed, also check the real window controller and a no-op
+MAA_ROOT=/opt/maa .venv/bin/python tests/desktop.py
+MAA_ROOT=/opt/maa .venv/bin/python tests/engines.py
+```
+
+- Unit tests cover ownership of loopback connections, protocol framing, interrupted drags, aspect-preserving scaling, rejection of input in padded areas, and read-only checks. If your sandbox blocks TCP, rerun the tests with local loopback connections allowed and confirm that none were skipped.
+- x11 checks colors, unique window matches, targeted input, read-only policy, resizing, and destruction. desktop uses temporary node keys, two isolated windows, and a test project to check MaaFramework clicks, browser video, and key release. With MAA_ROOT set, desktop also checks classic MAA frame capture and a no-op on XWayland, while engines checks the direct rrwl connection.
+- To retest a real client locally, first disable input as described in [Window setup](engines.md#linux-windows), run the window capture check, and compare the Watch view with the original window. Real clients, screenshots, accounts, and temporary window IDs are excluded from the test fixtures. Read-only verification cannot establish compatibility with every stage, resolution, or unattended workflow.
+
 ## External projects
 
 Run these tests only on trusted local projects. See [Runtime environment](engines.md) for details.
