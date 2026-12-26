@@ -8,6 +8,7 @@ fn setup(dir: &Path) -> Command {
     cmd.current_dir(dir)
         .args(["setup", "state", "node"])
         .env_remove("MAA_DATA_DIR")
+        .env_remove("MAAFW_BINARY_PATH")
         .env("XDG_DATA_HOME", dir);
     cmd
 }
@@ -32,33 +33,16 @@ fn preview_and_create_without_overwriting() {
     let root = tempdir().unwrap();
     let dir = root.path();
     let data = dir.join("maa");
-    let py = dir.join("local venv/bin/python");
     file(&data.join("lib").join(core()));
     assets(&data);
-    #[cfg(unix)]
-    {
-        fs::create_dir_all(py.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &py).unwrap();
-    }
-    #[cfg(not(unix))]
-    file(&py);
-    let args = [
-        "--maa",
-        "auto",
-        "--python",
-        "local venv/bin/python",
-        "--rrwl",
-        "play.sock",
-        "--window",
-        "9",
-    ];
+    let args = ["--maa", "auto", "--rrwl", "play.sock", "--window", "9"];
     let preview = setup(dir).args(args).output().unwrap();
     assert!(preview.status.success());
     assert!(!dir.join("state").exists());
     let cfg: Value = serde_json::from_slice(&preview.stdout).unwrap();
     assert_eq!(
         cfg,
-        json!({"maa":data.join("lib"),"maa_resource_root":data,"python":py,
+        json!({"maa":data.join("lib"),"maa_resource_root":data,
         "maa_backend":"rrwl","video":"rrwl","window":9,"socket":dir.join("play.sock"),"allow_control":false})
     );
     assert!(
@@ -146,5 +130,35 @@ fn existing_binaries_and_project_share_an_opt_in_window() {
                 .success()
         );
     }
+    assert!(!dir.join("state").exists());
+}
+
+#[test]
+fn framework_path_is_explicit_and_does_not_run_installed_tools() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    file(&dir.join("PI/interface.json"));
+    let name = libloading::library_filename("MaaFramework");
+    file(&dir.join("PI/maafw").join(&name));
+    file(&dir.join("local SDK/bin").join(&name));
+    let run = |path: &str| {
+        setup(dir)
+            .args([
+                "--project",
+                "PI",
+                "--controller",
+                "ADB",
+                "--framework",
+                path,
+            ])
+            .output()
+            .unwrap()
+    };
+    assert!(!run("missing").status.success());
+    let output = run("local SDK");
+    assert!(output.status.success());
+    let cfg: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cfg["framework_dir"], json!(dir.join("local SDK/bin")));
+    assert!(cfg.get("python").is_none());
     assert!(!dir.join("state").exists());
 }

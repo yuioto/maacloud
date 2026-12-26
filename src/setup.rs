@@ -7,7 +7,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, fs, path::Path};
 
 pub const USAGE: &str = "maacloud setup ROOT NODE [--maa DIR|auto] [--maa-resource DIR]
-    [--project DIR --controller NAME] [--python FILE]
+    [--project DIR --controller NAME [--framework DIR]]
     [--rrwl SOCKET [--window ID] | --x11 TITLE [--input] | --serial SERIAL [--adb FILE]]
     [--write]";
 
@@ -18,7 +18,7 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
     while let Some(flag) = it.next() {
         let val = match flag {
             "--write" | "--input" => "true",
-            "--maa" | "--maa-resource" | "--project" | "--controller" | "--python" | "--x11"
+            "--maa" | "--maa-resource" | "--project" | "--controller" | "--framework" | "--x11"
             | "--rrwl" | "--window" | "--serial" | "--adb" => it
                 .next()
                 .filter(|s| !s.starts_with("--") && !s.trim().is_empty())
@@ -35,6 +35,7 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
     for (child, parent) in [
         ("--maa-resource", "--maa"),
         ("--controller", "--project"),
+        ("--framework", "--project"),
         ("--project", "--controller"),
         ("--input", "--x11"),
         ("--window", "--rrwl"),
@@ -55,15 +56,17 @@ pub fn run(root: &Path, node: &str, args: &[&str]) -> Result<()> {
         paths::classic(&mut cfg, hint, opts.get("--maa-resource").copied())?;
     }
     if let Some(hint) = opts.get("--project") {
-        paths::project(&mut cfg, hint, opts["--controller"])?;
+        paths::project(
+            &mut cfg,
+            hint,
+            opts["--controller"],
+            opts.get("--framework").copied(),
+        )?;
     }
-    for (flag, key) in [("--python", "python"), ("--adb", "adb")] {
-        if let Some(hint) = opts.get(flag) {
-            // Keep venv/bin/python rather than dereferencing its symlink.
-            let path = std::path::absolute(hint)?;
-            ensure!(path.is_file(), "{flag} requires a local executable file");
-            cfg[key] = json!(path);
-        }
+    if let Some(hint) = opts.get("--adb") {
+        let path = std::path::absolute(hint)?;
+        ensure!(path.is_file(), "--adb requires a local executable file");
+        cfg["adb"] = json!(path);
     }
     if let Some(title) = opts.get("--x11") {
         cfg["x11"] = json!({"title":title,"input":has("--input")});

@@ -85,7 +85,25 @@ pub(super) fn classic(cfg: &mut Value, hint: &str, data: Option<&str>) -> Result
     Ok(())
 }
 
-pub(super) fn project(cfg: &mut Value, hint: &str, controller: &str) -> Result<()> {
+fn framework(dir: &Path) -> Result<PathBuf> {
+    let name = libloading::library_filename("MaaFramework");
+    [
+        dir.to_owned(),
+        dir.join("maafw"),
+        dir.join("bin"),
+        dir.join("lib"),
+    ]
+    .into_iter()
+    .find(|dir| dir.join(&name).is_file())
+    .context("Use --framework to specify an existing MaaFramework shared library directory")
+}
+
+pub(super) fn project(
+    cfg: &mut Value,
+    hint: &str,
+    controller: &str,
+    library: Option<&str>,
+) -> Result<()> {
     let path = directory(Path::new(hint))?;
     ensure!(
         path.join("interface.json").is_file(),
@@ -93,14 +111,14 @@ pub(super) fn project(cfg: &mut Value, hint: &str, controller: &str) -> Result<(
     );
     cfg["project"] = json!(path);
     cfg["controller"] = controller.into();
-    let library = if cfg!(windows) {
-        "MaaFramework.dll"
-    } else {
-        "libMaaFramework.so"
-    };
-    let bundled = path.join("maafw");
-    if bundled.join(library).is_file() {
+    if let Some(explicit) = library {
+        cfg["framework_dir"] = json!(framework(&directory(Path::new(explicit))?)?);
+    } else if let Ok(bundled) = framework(&path) {
         cfg["framework_dir"] = json!(bundled);
+    } else if let Some(binary) = env::var_os("MAAFW_BINARY_PATH").filter(|s| !s.is_empty()) {
+        cfg["framework_dir"] = json!(framework(&directory(Path::new(&binary))?)?);
+    } else {
+        eprintln!("No bundled engine found. You can browse the catalog. Set framework_dir before running PI tasks.");
     }
     Ok(())
 }
