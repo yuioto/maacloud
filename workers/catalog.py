@@ -1,4 +1,13 @@
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+# These helpers are embedded together by the Rust host.
+if TYPE_CHECKING:
+    from workers.pi import active, jsonc, manifest, named
+
 import sys
+
 cfg = json.load(sys.stdin)
 root = Path(cfg["project"])
 pi = manifest(root)
@@ -22,8 +31,24 @@ def available(x):
     return active(x, ctrl, res)
 
 
-print(json.dumps({"name": pi["name"], "controller": ctrl,
-                  "tasks": [subset(t) for t in pi["task"] if available(t)],
-                  "presets": [subset(p) for p in pi.get("preset", []) if available(p) and any(available(named(pi["task"], t["name"])) for t in p["task"] if t.get("enabled",True))],
-                  "options": {k: subset(v) for k, v in pi.get("option", {}).items() if available(v)}},
-                 ensure_ascii=False))
+print(
+    json.dumps(
+        {
+            "name": pi["name"],
+            "controller": ctrl,
+            "tasks": [subset(t) for t in pi["task"] if available(t)],
+            "presets": [
+                subset(p)
+                for p in pi.get("preset", [])
+                if available(p)
+                and any(
+                    available(named(pi["task"], t["name"]))
+                    for t in p["task"]
+                    if t.get("enabled", True)
+                )
+            ],
+            "options": {k: subset(v) for k, v in pi.get("option", {}).items() if available(v)},
+        },
+        ensure_ascii=False,
+    )
+)

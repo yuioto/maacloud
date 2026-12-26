@@ -1,4 +1,5 @@
 """PI v2 imports and option resolution for a locally installed project."""
+
 import json
 import re
 from pathlib import Path
@@ -7,10 +8,10 @@ from pathlib import Path
 def jsonc(path):
     source = Path(path).read_text(encoding="utf-8-sig")
     quoted = r'"(?:[^"\\]|\\.)*"'
-    clean = re.sub(quoted + r'|//[^\n]*|/\*[\s\S]*?\*/',
-                   lambda m: m[0] if m[0][0] == '"' else ' ', source)
-    clean = re.sub(quoted + r'|,(?=\s*[}\]])',
-                   lambda m: m[0] if m[0][0] == '"' else '', clean)
+    clean = re.sub(
+        quoted + r"|//[^\n]*|/\*[\s\S]*?\*/", lambda m: m[0] if m[0][0] == '"' else " ", source
+    )
+    clean = re.sub(quoted + r"|,(?=\s*[}\]])", lambda m: m[0] if m[0][0] == '"' else "", clean)
     return json.loads(clean)
 
 
@@ -22,8 +23,10 @@ def manifest(root):
     pi.setdefault("option", {})
     pi.setdefault("task", [])
     loaded = set()
+
     def many(x):
         return x if isinstance(x, list) else [x]
+
     pi["pretask"] = many(pi.get("pretask", []))
 
     def load(name):
@@ -55,7 +58,8 @@ def named(items, name):
 
 def active(item, controller, resource):
     return (not item.get("controller") or controller in item["controller"]) and (
-        not item.get("resource") or resource in item["resource"])
+        not item.get("resource") or resource in item["resource"]
+    )
 
 
 def merge(dst, src):
@@ -71,13 +75,21 @@ def merge(dst, src):
 def keycode(key, backend):
     key = key.strip().upper()
     if backend == "Adb":
-        table = {c: i+29 for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
-        table.update({str(i): 7+i for i in range(10)})
+        table = {c: i + 29 for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}
+        table.update({str(i): 7 + i for i in range(10)})
         table.update(CTRL=113, SHIFT=59, ALT=57, SPACE=62, ENTER=66, ESC=111)
         f1 = 131
     elif backend in ("WlRoots", "Linux", "RRWL", "Custom"):
-        table = {c: i+b for row, b in (("QWERTYUIOP", 16), ("ASDFGHJKL", 30),
-                 ("ZXCVBNM", 44), ("1234567890", 2)) for i, c in enumerate(row)}
+        table = {
+            c: i + b
+            for row, b in (
+                ("QWERTYUIOP", 16),
+                ("ASDFGHJKL", 30),
+                ("ZXCVBNM", 44),
+                ("1234567890", 2),
+            )
+            for i, c in enumerate(row)
+        }
         table.update(CTRL=29, SHIFT=42, ALT=56, SPACE=57, ENTER=28, ESC=1)
         if key in ("F11", "F12"):
             return 87 if key == "F11" else 88
@@ -86,7 +98,7 @@ def keycode(key, backend):
         table = {c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"}
         table.update(CTRL=17, SHIFT=16, ALT=18, SPACE=32, ENTER=13, ESC=27)
         f1 = 112
-    table.update({f"F{i+1}": f1+i for i in range(12)})
+    table.update({f"F{i + 1}": f1 + i for i in range(12)})
     if key not in table:
         raise ValueError("unsupported shortcut " + key)
     return table[key]
@@ -135,12 +147,16 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
                     raise ValueError(f"invalid input {name}")
                 if kind == "hotkey":
                     codes = [keycode(k, ctrl["type"]) for k in text.split("+")]
-                    fields[name] = fields[name+".primary"] = codes[-1]
+                    fields[name] = fields[name + ".primary"] = codes[-1]
                     for i, code in enumerate(codes[:-1]):
                         fields[f"{name}.modifiers[{i}]"] = code
                 else:
-                    cast = {"int": int, "float": float, "bool": lambda x: json.loads(x.lower()),
-                            "string": str}[spec.get("pipeline_type", "string")]
+                    cast = {
+                        "int": int,
+                        "float": float,
+                        "bool": lambda x: json.loads(x.lower()),
+                        "string": str,
+                    }[spec.get("pipeline_type", "string")]
                     fields[name] = cast(text)
             merge(result, interpolate(opt.get("pipeline_override", {}), fields))
         elif kind in ("switch", "select", "checkbox"):
@@ -169,6 +185,7 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
     if unknown and not preset:
         raise ValueError(f"inactive options: {sorted(unknown)}")
     return task["entry"], result
+
 
 def task_plan(pi, controller, resource, job):
     selected = named(pi["preset"], job["preset"]) if "preset" in job else {}
