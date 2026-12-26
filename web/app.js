@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const token = location.hash.slice(1) || sessionStorage.getItem('access');
 if (token) sessionStorage.setItem('access', token);
 history.replaceState(null, '', '/');
-let selected = '', project, current, refreshing = false;
+let selected = '', project, current, capabilities, refreshing = false;
 
 function notice(text = '') {
   $('alert').textContent = text;
@@ -55,10 +55,16 @@ async function refresh() {
     const {online} = await call({action:'seen'});
     $('online').textContent = online ? '● Online' : '○ Offline';
     $('online').classList.toggle('ok',online);
-    if (!online) return;
+    if (!online) {
+      capabilities=null;
+      if (!peer) mediaState(false,'Node offline');
+      return;
+    }
     const data = await call({action:'status'});
+    capabilities=data;
+    if (!peer) mediaState(false,'Disconnected');
     current = data.runs.find(r => r.state === 'running');
-    $('busy').textContent = current ? 'Running' : 'Idle';
+    $('busy').textContent = current ? 'Running' : data.busy ? 'In control' : 'Idle';
     $('runs').replaceChildren();
     if (!data.runs.length) $('runs').textContent = 'No runs yet';
     for (const r of data.runs) {
@@ -70,7 +76,7 @@ async function refresh() {
       if (r.state === 'running') operations.push(button('Stop', async () => {
         await call({action:'stop',id:r.id}); await refresh();
       }));
-      row($('runs'), element('strong', r.engine), when(r.started), states[r.state], ...operations);
+      row($('runs'), element('strong', r.engine), element('span',when(r.started)), element('span',states[r.state]), ...operations);
     }
     $('plansBox').hidden = !data.plans.length;
     $('plans').replaceChildren();
@@ -88,12 +94,20 @@ async function changeEngine() {
   const engine = $('engine').value;
   if (engine === 'mock') params({seconds:3});
   if (engine === 'maa') params({tasks:[{type:'Fight',params:{stage:'1-7',times:1}}]});
-  if (engine === 'inspect') params({target:'maa'});
+  if (engine === 'inspect') {
+    const choice=element('select','');
+    choice.add(new Option('Classic MAA','maa'));
+    choice.add(new Option('MaaFramework · PI v2','maafw'));
+    choice.onchange=()=>params({target:choice.value});
+    $('choices').replaceChildren(element('label','Inspect'),choice);
+    choice.onchange();
+  }
   if (engine === 'maafw') {
     params({tasks:[]});
     project = await call({action:'catalog'});
     if ($('engine').value !== 'maafw') return;
     renderCatalog();
+    if (['ADB','CloudADB'].includes(project.controller) && !capabilities?.adb) notice('Project loaded. Set the ADB serial in local.json on the node before running game tasks.');
   }
 }
 function job() {
@@ -112,7 +126,7 @@ $('hide').onclick = () => { $('logs').hidden = true; };
 $('engine').onchange = () => changeEngine().catch(e => notice(e.message));
 async function selectNode() {
   selected = $('nodes').value;
-  current = project = null;
+  current = project = capabilities = null;
   $('engine').value = 'mock';
   $('logs').hidden = $('plansBox').hidden = true;
   $('log').textContent = $('runs').textContent = '';
@@ -121,7 +135,9 @@ async function selectNode() {
   await refresh();
 }
 $('nodes').onchange = () => selectNode().catch(e => notice(e.message));
+let ice=[];
 async function init() {
+  ice=await post("/ice");
   const names = await post('/nodes');
   if (!names.length) throw Error('No client profiles found.');
   for (const n of names) $('nodes').add(new Option(n,n));
@@ -192,7 +208,11 @@ function send(event) {
   if (manual && channel?.readyState==='open') channel.send(JSON.stringify(event));
 }
 function mediaState(running, text) {
-  $('view').disabled = $('control').disabled = $('nodes').disabled = running;
+  $('nodes').disabled = running;
+  $('view').disabled = running || !capabilities?.video;
+  $('control').disabled = running || !capabilities?.video || !capabilities.control;
+  if (!running) $('idle').textContent = capabilities?.video ?
+    'Choose Watch or Take control to connect directly' : 'Set video to rrwl or adb in the node’s local.json';
   $('disconnect').disabled = !running;
   $('media').textContent = text;
 }
@@ -215,7 +235,8 @@ async function connect(control) {
     if (!confirm('Stop this task and take control? The task will stay stopped.')) return;
     await call({action:'stop',id:current.id});
   }
-  const pc = peer = new RTCPeerConnection({iceServers:[]});
+  const pc = peer = new RTCPeerConnection({iceServers:ice});
+
   const node = selected;
   mediaState(true,'Exchanging encrypted signals…');
   pc.addTransceiver('video',{direction:'recvonly'});

@@ -44,7 +44,12 @@ pub fn start(url: &str, dir: &Path, port: u16) -> Result<()> {
             "origin"
         );
         let path = r.url().to_owned();
-        let response = if path == "/nodes" {
+        let response = if path == "/ice" {
+            match std::env::var("MAACLOUD_STUN") {
+                Ok(s) if s.starts_with("stun:") => json!([{"urls":s}]),
+                _ => json!([]),
+            }
+        } else if path == "/nodes" {
             let mut nodes = vec![];
             for file in root.read_dir()? {
                 let name = file?.file_name();
