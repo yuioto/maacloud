@@ -264,6 +264,8 @@ class PcRules(unittest.TestCase):
         self.assertEqual(rules["CloudEnable"]["next"], ["CloudChecked"])
         self.assertEqual(rules["CloudChecked"]["template"], "UsePrtsSuccess.png")
         self.assertEqual(rules["CloudChecked"]["next"], ["StartButton1"])
+        self.assertEqual(rules["FightMissionFailed"]["action"], "DoNothing")
+        self.assertEqual(rules["FightMissionFailed"]["next"], ["Stop"])
 
     def test_confirm_button_alone_is_insufficient(self):
         rules = _pc_fight_rules()
@@ -276,7 +278,7 @@ class PcRules(unittest.TestCase):
 
 
 class ClassicResult(unittest.TestCase):
-    def run_daily(self, fail=False, defeat=None):
+    def run_daily(self, fail=False, defeat=None, active=False):
         core = Mock()
         core.AsstRunning.return_value = False
         core.AsstGetVersion.return_value = b"fixture"
@@ -287,6 +289,10 @@ class ClassicResult(unittest.TestCase):
             calls.append("start")
             if defeat and b"Fight" in calls:
                 event = dict(taskchain="Fight", subtask="ProcessTask", details=dict(task=defeat))
+                if active:
+                    core.AsstRunning.side_effect = [True, True, False]
+                    callback(20001, json.dumps(event).encode(), None)
+                    return True
                 callback(20002, json.dumps(event).encode(), None)
             callback(10000 if fail else 10002, b"{}", None)
             callback(3, b"{}", None)
@@ -307,6 +313,8 @@ class ClassicResult(unittest.TestCase):
             else:
                 classic(cfg, job)
         core.AsstDestroy.assert_called_once()
+        if active:
+            core.AsstStop.assert_called_once_with(core.AsstCreateEx.return_value)
         return calls
 
     def test_wakeup_error_even_with_completion_keeps_battles_out_of_queue(self):
@@ -323,3 +331,9 @@ class ClassicResult(unittest.TestCase):
             self.assertEqual(
                 self.run_daily(defeat=defeat), [b"StartUp", "start", b"Fight", "start"]
             )
+
+    def test_stop_running_core_on_defeat_before_it_can_retry(self):
+        self.assertEqual(
+            self.run_daily(defeat="FightMissionFailed", active=True),
+            [b"StartUp", "start", b"Fight", "start"],
+        )

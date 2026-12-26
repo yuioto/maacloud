@@ -5,7 +5,6 @@ import json
 import os
 import tempfile
 import threading
-import time
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,11 +28,7 @@ def _maa_event(code, raw, pending_rooms=None):
     """Log bounded summaries and return any observed in-game failure."""
     if code in (0, 1, 3) or code in _MAA_STATES:
         print("MaaCore event", code)
-    if (
-        code not in _MAA_STATES
-        and code not in (20002, 20003)
-        and not (pending_rooms is not None and code == 20001)
-    ):
+    if code not in _MAA_STATES and code not in (20001, 20002, 20003):
         return
     try:
         event = json.loads(raw)
@@ -57,23 +52,25 @@ def _maa_event(code, raw, pending_rooms=None):
     data = event.get("details")
     if not isinstance(data, dict):
         return
-    if code == 20001:
+    if code in (20001, 20002):
+        sub = event.get("subtask")
+        task = data.get("task")
         if (
-            chain == "Infrast"
-            and event.get("subtask") == "ProcessTask"
-            and data.get("task") == "InfrastDormDoubleConfirmButton"
+            pending_rooms is not None
+            and chain == "Infrast"
+            and sub == "ProcessTask"
+            and task == "InfrastDormDoubleConfirmButton"
         ):
             print("MaaCore Infrast blocked a second confirmation due to a staffing conflict")
             return "A staffing conflict stopped the shift change. Check the base before continuing"
-    elif code == 20002:
-        sub = event.get("subtask")
         if chain == "Fight" and sub == "ProcessTask":
-            task = data.get("task")
             if task in ("FightMissionFailed", "FightMissionFailedAndStop"):
                 print("MaaCore Fight Battle failed")
                 return "Battle failed. Check Auto-Deploy and the battle log"
-            if task == "StoneConfirm":
+            if code == 20002 and task == "StoneConfirm":
                 print("MaaCore Fight completed the Originium confirmation step")
+        if code != 20002:
+            return
         facility = data.get("facility")
         if chain == "Infrast" and facility in _MAA_FACILITIES and sub == f"Infrast{facility}Task":
             print("MaaCore Infrast", facility, "completed the facility step")
@@ -139,6 +136,13 @@ def _pc_fight_rules():
                 "Fight@CloudEnable",
                 "Fight@PRTS#next",
             ]
+        },
+        # Leave the defeat visible until the supervisor stops the native loop.
+        "FightMissionFailed": {
+            "action": "DoNothing",
+            "postDelay": 1500,
+            "next": ["Stop"],
+            "onErrorNext": [],
         },
         "CloudChecked": {
             "template": "UsePrtsSuccess.png",
@@ -354,15 +358,14 @@ def _classic(cfg, job, stack):
     failures = []
     completed = threading.Event()
     pending_rooms = None
-    conflict = threading.Event()
+    halt = threading.Event()
 
     @callback
     def event(code, details, _):
         reason = _maa_event(code, details, pending_rooms)
-        if reason:
+        if reason and not halt.is_set():
             failures.append(reason)
-            if code == 20001:
-                conflict.set()
+            halt.set()
         if code in (0, 1, 10000, 10004):
             failures.append("MaaCore did not report success")
         if code == 3:
@@ -462,11 +465,10 @@ def _classic(cfg, job, stack):
             if not start(instance):
                 raise RuntimeError("MaaCore start")
             while running(instance):
-                if conflict.is_set():
-                    raise RuntimeError(failures[-1])
+                if halt.wait(timeout=0.2):
+                    raise RuntimeError(failures[0])
                 if bridge and bridge.error:
                     raise RuntimeError("window bridge failed") from bridge.error
-                time.sleep(0.2)
             # AllTasksCompleted can arrive after Running changes to false.
             if not completed.wait(timeout=2) or failures:
                 if t["type"] == "StartUp":
