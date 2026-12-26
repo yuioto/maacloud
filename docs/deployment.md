@@ -35,6 +35,30 @@ For single-machine testing, use http://127.0.0.1:8080. Across machines, terminat
 
 Run one agent per node. The first run creates state/agent/home/. Configure local.json there and restart the agent to apply changes. Standalone mode uses state/agent/local/. Prefer absolute paths throughout. Keep each node’s state directory separate to avoid overwriting another node’s state.
 
+### Unattended deployment
+
+Use “Inspect resources or devices” to verify the engine and bound device, then run a low-risk task manually and check the logs and video. Once verified, create a schedule and keep the agent and device available. Local authorizations survive closing the web page or shutting down the coordinator. An offline node cannot receive new commands, including pause and stop.
+
+On Linux, an existing process manager can supervise the agent. The optional systemd user service example below assumes the files are in the maacloud directory under the user’s home directory. Adjust the paths and domain to your environment. Manage this node state on only one machine.
+
+```ini
+[Unit]
+Description=MaaCloud home agent
+
+[Service]
+Type=simple
+WorkingDirectory=%h/maacloud
+ExecStart=%h/maacloud/maacloud agent https://relay.example.org %h/maacloud/state/agent/home.secret.json
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+Save this file as `~/.config/systemd/user/maacloud-agent.service`, then run `systemctl --user daemon-reload` and `systemctl --user enable --now maacloud-agent.service`. Check the status with `systemctl --user status maacloud-agent.service`. The user service lifetime depends on local login and linger settings. To run after logout, first check that the device, user runtime directory, and graphical session can all remain available independently. This example leaves system wake-up, emulator startup, and game login to you.
+
 ## Command line
 
 ```sh
@@ -46,17 +70,38 @@ maacloud call "$url" "$profile" '{"action":"start","engine":"mock","seconds":5}'
 maacloud call "$url" "$profile" '{"action":"log","id":"RUN_ID"}'
 maacloud call "$url" "$profile" '{"action":"stop","id":"RUN_ID"}'
 maacloud call "$url" "$profile" '{"action":"plans"}'
+maacloud call "$url" "$profile" '{"action":"pause","id":"PLAN_ID"}'
+maacloud call "$url" "$profile" '{"action":"resume","id":"PLAN_ID"}'
 maacloud call "$url" "$profile" '{"action":"unschedule","id":"PLAN_ID"}'
 maacloud call "$url" "$profile" - < private-task.json
 ```
 
 Pass sensitive configuration through standard input to keep it out of process arguments and shell history. A start receipt only confirms that a run record exists. Check status and log for the final result. The log endpoint returns the last 64 KiB, and the UI lists the 30 most recent runs. The execution node stores task status and logs locally and returns them in encrypted form only on request.
 
+## Reusing templates
+
+Enter a name and select “Save recipe”. Each node can store up to 64 templates. Names must contain 1–48 characters and exclude control characters. You can prepare templates before binding a device. The node checks local permissions and required settings when you start a task or create a schedule. Loading a template only changes the editor. “Append steps” adds the selected tasks to the end of the current list and keeps the current time limit. Both templates must use the same engine and plain task lists. Configure presets, global options, or prerequisite tasks separately. Review the merged JSON before running.
+
+Use `template_save`, `templates`, `template_get`, and `template_delete` through the signed API. For example, send `{"action":"template_save","name":"Dry run","job":{"action":"start","engine":"mock","seconds":2}}`. To overwrite a template with the same name, explicitly pass `"replace":true`. Reading or deleting a template requires only action and name. Saved schedules keep independent copies and remain authorized after template deletion.
+
 ## Scheduling and failures
 
-`schedule` takes first (a future Unix timestamp in seconds), every (interval in seconds), count (number of runs), and job (a complete start command). Use an interval of 0 for a single run. Repeating schedules require at least 60 seconds between runs, allow up to 365 runs, and must end within 366 days. The node calculates times using absolute timestamps. Fixed intervals ignore daylight saving changes. Schedules take effect locally and work offline. A busy node waits. It skips backlogged runs if the delay exceeds 60 seconds or spans multiple periods. Removing a schedule leaves active tasks running.
+Use the local time picker for the first run. “Daily for 30 days” sets a 1440-minute interval, 30 runs, and a 15-minute grace period. Check the first run time, time limit, and parameters, then click “Save schedule”. The command-line example below schedules a single offline dry run.
 
-The agent backs off for 1–8 seconds between reconnection attempts. Commands expire within 60 seconds of creation. After a timeout, check the status before retrying. The control plane can redeliver after 10 seconds. The node records the command ID durably before execution, so a crash can leave a command unexecuted. On restart, the node marks unfinished runs as unknown. Check the device manually before deciding whether to continue.
+```sh
+first=$(( $(date +%s) + 60 ))
+maacloud call "$url" "$profile" - <<EOF
+{"action":"schedule","first":$first,"count":1,"every":0,"grace":60,
+ "job":{"action":"start","engine":"mock","seconds":3,"timeout":20}}
+EOF
+```
+
+- `first` is a future Unix timestamp in seconds. `every` is the interval in seconds. Use 0 for a single run and at least 60 seconds for repeated runs. `count` ranges from 1 to 365. The final run must fall within 366 days of creation. Each node supports up to 100 unfinished schedules. Fixed intervals ignore daylight saving changes.
+- `grace` sets the permitted delay in seconds, from 0 to 86400, with a default of 60. A busy, offline, powered-off, or manually controlled node may miss several time slots. When available again, it checks only the latest authorized slot that has come due and runs it only within the grace period. Skipped slots also count toward the limit. With 0, even a slight delay skips the run.
+- Pausing or removing a schedule leaves running tasks active. Resuming skips slots missed during the pause. Use the separate stop action to end the current task.
+- `job.timeout` limits each run in seconds. A direct start command accepts the same timeout field. The node can set a cap in `local.json` using `max_run_seconds`. Both accept integers from 1 second to 366 days. The smaller limit applies. Omitting both leaves the runtime unlimited. The node checks between polls, so network or process I/O may delay stopping. A timeout sets the state to `timed_out` and pauses the remaining runs on that schedule. An ordinary failure leaves the next run scheduled and triggers no automatic retry of the current run.
+
+The agent backs off for 1–8 seconds between reconnection attempts. Commands expire within 60 seconds of creation. If a client request times out, check the status first. The control plane can redeliver after 10 seconds. The node records the command ID durably before execution, so a crash can leave a command unexecuted. On restart, the node marks unfinished runs as unknown and pauses the remaining runs of associated schedules. Check the device, any leftover processes, and the game state before deciding whether to resume.
 
 ## Backup and revocation
 

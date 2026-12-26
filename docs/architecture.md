@@ -9,7 +9,7 @@ MaaCloud uses one Rust crate and one executable. For a distributed deployment, c
 | src/main.rs | Command-line entry point |
 | src/identity.rs, src/lib.rs, src/inbox.rs | Offline pairing, encryption, signature verification, and node-side deduplication |
 | src/http.rs, src/queue.rs | HTTP protocol, short-lived message delivery, heartbeats, and leases |
-| src/agent.rs, src/runner.rs, src/schedule.rs | Exclusive node access, process management, and offline schedules |
+| src/agent.rs, src/runner.rs, src/schedule.rs, src/templates.rs | Exclusive node access, process management, offline schedules, and templates |
 | src/ui.rs, web/ | Trusted local signing service and embedded web UI |
 | src/media.rs, workers/media.py | Session authorization, WebRTC, and input from the client |
 | workers/classic.py | Classic MaaCore C API |
@@ -27,9 +27,12 @@ The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node
 | Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, encrypted command, encrypted reply |
 | Node inbox.sqlite | processed_commands | id (primary key), expires. Committed with FULL synchronization before execution |
 | Node jobs.sqlite | runs | id (primary key), engine, state, started, ended, label |
-| Node jobs.sqlite | schedules | id (primary key), next, every, remaining, job, last, label |
+| Node jobs.sqlite | schedules | id (primary key), next, every, remaining, job, last, label, paused, grace |
+| Node jobs.sqlite | templates | name (primary key), job, label |
 
-Pairing files are registered by node name. The coordinator keeps only the node name and token hashes for each role. It records the node’s online timestamp on the first poll. The node stores schedule parameters and logs locally in plaintext, protected by operating system permissions. Each run ID has its own log file. Log requests return encrypted replies. The run overview in the UI shows only short names.
+Pairing files are registered by node name. The coordinator keeps only the node name and token hashes for each role. It records the node’s online timestamp on the first poll. The node stores templates, schedule parameters, and logs locally in plaintext, protected by operating system permissions. Each run ID has its own log file. Log requests return encrypted replies. The template list in the UI shows only names and short summaries.
+
+The node copies all task parameters when saving a schedule. Editing or deleting the template later leaves the signed and authorized schedule unchanged. Before execution, the node durably deducts the slots that have come due and sets last to claimed. On restart, an unfinished claim or an unknown run result pauses further runs on the affected schedules. The node uses user_version to migrate old tables in jobs.sqlite. Back up before upgrading. Before downgrading, check that the older version understands the database and how to interpret the schedules.
 
 ## Requests and replies
 
