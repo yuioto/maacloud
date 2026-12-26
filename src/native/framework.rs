@@ -116,6 +116,16 @@ fn resources(root: &Path, cfg: &Value, p: &Project) -> Result<Resource> {
     Ok(bundle)
 }
 
+/// Resolve the locally authorized programs before launching a game. Never
+/// load a project library or start an extension in the long-running agent.
+pub(crate) fn preflight_game(cfg: &Value, job: &Value) -> Result<()> {
+    let root = Path::new(cfg["project"].as_str().context("missing PI project")?).canonicalize()?;
+    let project = Project::load(cfg)?;
+    library_dir(&root, cfg)?;
+    Programs::resolve(&root, cfg, &project, job)?;
+    Ok(())
+}
+
 pub fn run(cfg: &Value, job: &Value) -> Result<()> {
     let root = Path::new(cfg["project"].as_str().context("missing PI project")?).canonicalize()?;
     let project = Project::load(cfg)?;

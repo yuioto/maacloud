@@ -37,6 +37,37 @@ fn property(conn: &RustConnection, id: Window, atom: Atom) -> Result<GetProperty
     Ok(reply)
 }
 
+fn windows(conn: &RustConnection, root: Window, atoms: &Atoms) -> Result<Vec<Window>> {
+    let list = property(conn, root, atoms._NET_CLIENT_LIST)?;
+    Ok(match list.value32() {
+        Some(ids) => ids.collect(),
+        None => conn.query_tree(root)?.reply()?.children,
+    })
+}
+
+fn title(conn: &RustConnection, atoms: &Atoms, id: Window) -> Result<Vec<u8>> {
+    let mut title = property(conn, id, atoms._NET_WM_NAME)?.value;
+    if title.is_empty() {
+        title = property(conn, id, AtomEnum::WM_NAME.into())?.value;
+    }
+    Ok(title)
+}
+
+// A minimized window or a title collision should also suppress a second
+// launch. The worker separately checks visibility, uniqueness and identity.
+pub(super) fn present(spec: &Value) -> Result<bool> {
+    let name = spec["title"].as_str().context("missing X11 title")?;
+    let (conn, screen) = x11rb::connect(None).context("X11 display unavailable")?;
+    let root = conn.setup().roots[screen].root;
+    let atoms = Atoms::new(&conn)?.reply()?;
+    for id in windows(&conn, root, &atoms)? {
+        if id != root && title(&conn, &atoms, id)? == name.as_bytes() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Target {
     fn read(conn: &RustConnection, atoms: &Atoms, id: Window) -> Result<Self> {
         let attr = conn.get_window_attributes(id)?;
@@ -46,10 +77,7 @@ impl Target {
             "window not viewable"
         );
         let g = geometry.reply()?;
-        let mut title = property(conn, id, atoms._NET_WM_NAME)?.value;
-        if title.is_empty() {
-            title = property(conn, id, AtomEnum::WM_NAME.into())?.value;
-        }
+        let title = title(conn, atoms, id)?;
         let class = property(conn, id, AtomEnum::WM_CLASS.into())?.value;
         let pid = property(conn, id, atoms._NET_WM_PID)?
             .value32()
@@ -110,12 +138,7 @@ impl X11 {
             "unsupported X11 byte order"
         );
         let atoms = Atoms::new(&conn)?.reply()?;
-        let clients = property(&conn, root, atoms._NET_CLIENT_LIST)?;
-        let windows = match clients.value32() {
-            Some(ids) => ids.collect(),
-            None => conn.query_tree(root)?.reply()?.children,
-        };
-        let mut found = windows
+        let mut found = windows(&conn, root, &atoms)?
             .into_iter()
             .filter(|id| *id != root && spec.get("id").is_none_or(|v| *v == *id))
             .filter_map(|id| Target::read(&conn, &atoms, id).ok())

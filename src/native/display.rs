@@ -14,6 +14,14 @@ use std::{
 };
 use x11::X11;
 
+pub(crate) fn game_present(cfg: &mut Value, backend: &str, pinned: bool) -> Result<bool> {
+    match backend {
+        "rrwl" => Rrwl::new(cfg)?.present(cfg, pinned),
+        "x11" => x11::present(&cfg["x11"]),
+        _ => bail!("unsupported game display"),
+    }
+}
+
 enum Source {
     Rrwl(Rrwl),
     X11(Box<X11>),

@@ -46,6 +46,32 @@ impl Rrwl {
         self.id
     }
 
+    pub(super) fn present(&self, cfg: &mut Value, pinned: bool) -> Result<bool> {
+        let request = json!({"op":"read","path":"/output/info"});
+        let info: Value = serde_json::from_slice(&self.exchange(request, 65536)?.1)?;
+        ensure!(
+            info["layout"] == "fullscreen",
+            "Automatic launch requires a dedicated fullscreen rrwl instance"
+        );
+        let next = info["next_window_id"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .context("Upgrade rrwl to enable automatic launch")?;
+        match info["window_count"].as_u64() {
+            Some(0) => {
+                ensure!(!pinned || next == self.id, "Next rrwl window does not match the local binding");
+                cfg["window"] = next.into();
+                Ok(false)
+            }
+            Some(1) => {
+                // Only a known ID may be reused, even if it is currently hidden.
+                self.read("info", 65536).context("rrwl already has another window")?;
+                Ok(true)
+            }
+            _ => bail!("Cannot identify a unique rrwl window"),
+        }
+    }
+
     fn exchange(&self, req: Value, limit: usize) -> Result<(UnixStream, Vec<u8>)> {
         let mut conn = UnixStream::connect(&self.socket).context("rrwl unavailable")?;
         let timeout = Some(Duration::from_secs(5));

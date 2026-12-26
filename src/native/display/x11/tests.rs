@@ -79,7 +79,14 @@ fn lost(display: &mut Display) {
 }
 
 fn overhanging_window(c: &RustConnection, root: Window) -> Result<()> {
+    let spec = json!({"title":"Overhang"});
+    assert!(!present(&spec)?);
     let target = window(c, root, -40, "Overhang", 0x648512)?;
+    assert!(present(&spec)?);
+    c.unmap_window(target)?.check()?;
+    assert!(present(&spec)?);
+    assert!(open(&spec).is_err());
+    c.map_window(target)?.check()?;
     let mut view = open(&json!({"title":"Overhang", "input":true}))?;
     assert_eq!(view.name(), format!("x11-{target}"));
     assert_eq!(view.capture()?.dimensions(), (320, 240));
