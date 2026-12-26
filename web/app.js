@@ -46,7 +46,12 @@ function row(parent, ...elements) {
   r.append(...elements);
   parent.append(r);
 }
-const states = {running:'Running', succeeded:'Completed', cancelled:'Stopped', failed:'Failed', unknown:'Unknown'};
+const states = {running:'Running', succeeded:'Completed', cancelled:'Stopped', failed:'Failed', unknown:'Unknown',timed_out:'Timed out'};
+function elapsed(r) {
+  if (!r.ended && r.state!=='running') return '';
+  const seconds=Math.max(0,Math.floor((r.ended || Date.now()/1000)-r.started));
+  return seconds<60 ? seconds+'s' : Math.floor(seconds/60)+'m '+seconds%60+'s';
+}
 const when = n => new Date(n * 1000).toLocaleString('en-GB', {hour12:false});
 function logButton(id, text='Log') {
   return button(text, async () => {
@@ -79,15 +84,20 @@ async function refresh() {
       if (r.state === 'running') operations.push(button('Stop', async () => {
         await call({action:'stop',id:r.id}); await refresh();
       }));
-      row($('runs'), element('strong', r.label||r.engine), element('span',when(r.started)), element('span',states[r.state]), ...operations);
+      row($('runs'), element('strong', r.label||r.engine), element('span',when(r.started)),
+        element('span',states[r.state]+' '+elapsed(r)), ...operations);
     }
     $('plansBox').hidden = !data.plans.length;
     $('plans').replaceChildren();
     for (const p of data.plans) {
       const status = {claimed:'Claimed',failed:'Failed to start',missed:'Missed'};
       const last = p.last ? status[p.last] || logButton(p.last,'Last log') : '';
-      row($('plans'), element('strong',p.label||'Schedule'), p.remaining ? when(p.next) : 'Finished',
-          p.remaining + ' left', last, button('Remove',async () => {
+      const toggle = p.remaining ? button(p.paused?'Resume':'Pause',async()=>{
+        await call({action:p.paused?'resume':'pause',id:p.id});
+        await refresh();
+      }) : '';
+      row($('plans'), element('strong',p.label||'Schedule'), !p.remaining?'Finished':p.paused?'Paused':when(p.next),
+          p.remaining + ' left', last, toggle, button('Remove',async () => {
             await call({action:'unschedule',id:p.id}); await refresh();
           }));
     }
@@ -164,13 +174,24 @@ function job() {
   for (const input of $('choices').querySelectorAll('input')) {
     if (!input.reportValidity()) throw Error('Check the task parameters.');
   }
-  return {...JSON.parse($('params').value),engine:$('engine').value,action:'start'};
+  const request = {...JSON.parse($('params').value),engine:$('engine').value,action:'start'};
+  if (!$('timeout').reportValidity()) throw Error('Check the time limit.');
+  if ($('timeout').value) request.timeout=$('timeout').valueAsNumber;
+  return request;
 }
 action($('start'), async () => {await call(job()); await refresh();});
+$('daily').onclick=()=>{
+  $('interval').value='1440';
+  $('count').value='30';
+  $('grace').value='15';
+};
 action($('schedule'), async () => {
   const first = Math.floor(new Date($('first').value).getTime()/1000);
   if (!(first > Date.now()/1000)) throw Error('Choose a future start time under Schedule.');
-  await call({action:'schedule', first, every: Number($('interval').value)*60,
+  for (const id of ['interval','count','grace']) {
+    if (!$(id).value || !$(id).reportValidity()) throw Error('Check the schedule settings.');
+  }
+  await call({action:'schedule', first, every: Number($('interval').value)*60,grace:Number($('grace').value)*60,
               count:Number($('count').value), job:job()});
   await refresh();
 });
@@ -181,6 +202,9 @@ async function selectNode() {
   selected = $('nodes').value;
   current = project = capabilities = null;
   $('engine').value = 'mock';
+  $('timeout').value=$('first').value='';
+  $('interval').value=0;
+  $('count').value=$('grace').value=1;
   $('logs').hidden = $('plansBox').hidden = true;
   $('log').textContent = $('runs').textContent = '';
   $('online').textContent = 'Connecting';

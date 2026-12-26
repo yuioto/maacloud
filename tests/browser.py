@@ -129,11 +129,17 @@ def test(root):
             fight = json.loads(page.input_value("#params"))["tasks"][0]
             assert fight["params"] == {"stage": "CE-5", "times": 2, "medicine": 0, "stone": 0}
             page.click("summary")
+            page.click("#daily")
             page.fill("#first", time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 1800)))
             page.click("#schedule")
             page.wait_for_selector("#plans .row")
             assert "maa · Fight" in page.locator("#plans").inner_text()
-            page.click("#plans button")
+            assert "30 left" in page.locator("#plans").inner_text()
+            page.click('#plans button:text("Pause")')
+            page.wait_for_selector('#plans button:text("Resume")')
+            page.click('#plans button:text("Resume")')
+            page.wait_for_selector('#plans button:text("Pause")')
+            page.click('#plans button:text("Remove")')
             page.wait_for_selector("#plansBox", state="hidden")
             print("classic form and schedule passed")
             page.select_option("#engine", "maafw")

@@ -18,10 +18,14 @@
 </select></label>
 <div id="choices"></div>
 <label>Parameters<textarea spellcheck="false" id="params" rows="7"></textarea></label>
+<label>Time limit (seconds)<input id="timeout" type="number" min="1" max="31622400" placeholder="Blank uses the node limit"></label>
 <details><summary>Schedule</summary>
 <label>First run<input type="datetime-local" id="first"></label>
+<div class="actions"><button id="daily">Daily for 30 days</button></div>
 <label>Interval in minutes (0 runs once)<input id="interval" type="number" min="0" value="0"></label>
 <label>Run count<input id="count" type="number" min="1" max="365" value="1"></label>
+<label>Grace period (minutes)<input id="grace" type="number" min="0" max="1440" value="1"></label>
+<small>Late runs are skipped after the grace period. A timeout or interruption pauses later runs.</small>
 </details>
 <div class="actions"><button class="primary" id="start">▶ Start task</button><button id="schedule">Save schedule</button></div>
 </article>
