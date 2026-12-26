@@ -1,6 +1,6 @@
 //! The agent accepts schedules only through the signed command path.
 use crate::{
-    identity::{encode, field, now, random},
+    identity::{encode, field, now, private, random},
     runner::{Runner, job_label},
 };
 use anyhow::{Result, ensure};
@@ -147,15 +147,42 @@ impl Runner {
             let outcome = if time - latest > grace {
                 "missed".into()
             } else {
-                match self.execute(&serde_json::from_str(&data)?) {
-                    Ok(v) => field(&v, "id")?.to_string(),
-                    Err(_) => "failed".into(),
-                }
+                // The slot is already claimed. Never retry if diagnostics fail.
+                self.dispatch(&data).unwrap_or_else(|_| "failed".into())
             };
             self.db
                 .execute("UPDATE schedules SET last=? WHERE id=?", [outcome, id])?;
         }
         Ok(())
+    }
+
+    fn dispatch(&mut self, data: &str) -> Result<String> {
+        let job: Value = serde_json::from_str(data)?;
+        ensure!(job["action"] == "start", "invalid stored job");
+        let engine = field(&job, "engine")?;
+        let error = match self.execute(&job) {
+            Ok(reply) => return Ok(field(&reply, "id")?.to_owned()),
+            Err(error) => error,
+        };
+        // Unlike a direct caller, an offline schedule has no one waiting
+        // for the rejection. Keep only the same public, bounded error text.
+        let id = encode(random::<16>()?);
+        let cause: String = error
+            .to_string()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(512)
+            .collect();
+        private(
+            &self.dir.join(format!("{id}.log")),
+            format!("Scheduled run failed to start. {cause}\n").as_bytes(),
+        )?;
+        self.db.execute(
+            "INSERT INTO runs(id,engine,state,started,ended,label)
+             VALUES(?,?,'failed',unixepoch(),unixepoch(),?)",
+            params![id, engine, job_label(&job)],
+        )?;
+        Ok(id)
     }
 }
 

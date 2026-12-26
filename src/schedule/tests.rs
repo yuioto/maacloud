@@ -7,6 +7,34 @@ fn recurring(first: i64) -> Value {
 }
 
 #[test]
+fn failed_preflight_leaves_a_private_log_without_replaying_the_slot() -> Result<()> {
+    let tmp = tempdir()?;
+    let first = now()? as i64 + 120;
+    let mut runner = Runner::load(tmp.path(), json!({"maa":"private-path","serial":"local"}))?;
+    let mut req = recurring(first);
+    req["job"] = json!({"action":"start","engine":"maa","tasks":[
+        {"type":"StartUp","params":{"client_type":"private-value"}}]});
+    runner.execute(&req)?;
+    drop(runner);
+    // The operator withdrew permission after authorizing the schedule.
+    let mut runner = Runner::load(tmp.path(), json!({"maa":"private-path","maa_tasks":[]}))?;
+    runner.due_at(first)?;
+    runner.due_at(first + 1)?;
+    let status = runner.execute(&json!({"action":"status"}))?;
+    let run = &status["runs"][0];
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(run["state"], "failed");
+    assert_eq!(status["plans"][0]["last"], run["id"]);
+    assert_eq!(status["plans"][0]["remaining"], 4);
+    assert_eq!(status["plans"][0]["next"], first + 60);
+    let log = runner.execute(&json!({"action":"log","id":run["id"]}))?;
+    assert!(log["log"].as_str().unwrap().contains("Node has not authorized"));
+    assert!(!log.to_string().contains("private-"));
+    assert!(!status.to_string().contains("private-"));
+    Ok(())
+}
+
+#[test]
 fn final_slot_stays_eligible_until_its_grace_expires() -> Result<()> {
     let d = tempdir()?;
     let mut r = Runner::load(d.path(), json!({}))?;

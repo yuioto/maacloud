@@ -106,6 +106,8 @@ EOF
 
 The agent backs off for 1–8 seconds between reconnection attempts. Commands expire within 60 seconds of creation. If a client request times out, check the status first. The control plane can redeliver after 10 seconds. The node records the command ID durably before execution, so a crash can leave a command unexecuted. On restart, the node marks unfinished runs as unknown and pauses the remaining runs of associated schedules. Check the device, any leftover processes, and the game state before deciding whether to resume.
 
+When a schedule comes due, the node rechecks local permissions and startup conditions. If the node has revoked task permissions or the display service is unavailable, for example, see “Last log” in the schedule for the reason. The node records a brief error and counts that time slot as claimed. If writing the log fails, only the startup failure flag remains.
+
 On Unix nodes, workers hold a shared device lock and monitor their parent process. If the agent exits unexpectedly, each worker terminates its own process group. A new agent refuses to start while an old worker is still running. Wait for the old process to exit and try again. Never delete the lock file directly.
 
 ## Backup and revocation
