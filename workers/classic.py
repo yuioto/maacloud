@@ -3,6 +3,7 @@
 import ctypes as C
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -21,14 +22,14 @@ def classic(cfg, job):
         return fn
 
     failures = []
-    completed = []
+    completed = threading.Event()
 
     @callback
     def event(code, details, _):
         if code in (0, 1, 10000, 10004):
             failures.append(code)
         if code == 3:
-            completed.append(True)
+            completed.set()
         if code in (0, 1, 3, 10000, 10001, 10002, 10004):
             print("MaaCore event", code)
 
@@ -71,7 +72,9 @@ def classic(cfg, job):
             raise RuntimeError("MaaCore start")
         while running(instance):
             time.sleep(0.2)
-        if failures or not completed:
+        # The message thread can deliver AllTasksCompleted after Running
+        # changes to false. Require positive confirmation within a short bound.
+        if not completed.wait(timeout=2) or failures:
             raise RuntimeError("MaaCore did not report success")
     finally:
         if running(instance):
