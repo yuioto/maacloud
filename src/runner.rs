@@ -172,6 +172,10 @@ pub(crate) fn job_label(job: &Value) -> String {
 impl Runner {
     pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
         ensure!(cfg.is_object(), "local.json must be an object");
+        // Match the worker's node-local working directory during PI preflight.
+        if let Some(project) = cfg["project"].as_str() {
+            cfg["project"] = json!(std::path::absolute(dir.join(project))?);
+        }
         if cfg.get("maa_backend").is_none() {
             cfg["maa_backend"] = "adb".into();
         }
@@ -309,41 +313,7 @@ impl Runner {
     }
     fn catalog(&self, job: Option<&Value>) -> Result<Value> {
         ensure!(self.cfg["project"].is_string(), "No local PI project configured");
-        let mut cmd = Command::new(
-            self.cfg["worker_python"]
-                .as_str()
-                .or_else(|| self.cfg["python"].as_str())
-                .unwrap_or("python3"),
-        );
-        let mut p = cmd
-            .args([
-                "-I",
-                "-c",
-                concat!(
-                    include_str!("../workers/pi.py"),
-                    "\n",
-                    include_str!("../workers/catalog.py")
-                ),
-            ])
-            .current_dir(&self.dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        p.stdin
-            .take()
-            .unwrap()
-            .write_all(&serde_json::to_vec(&json!({"local":self.cfg,"job":job}))?)?;
-        let out = p.wait_with_output()?;
-        ensure!(
-            out.status.success() && out.stdout.len() < 900_000,
-            "PI catalog unavailable"
-        );
-        let response: Value = serde_json::from_slice(&out.stdout)?;
-        if let Some(error) = response["error"].as_str() {
-            anyhow::bail!("{error}");
-        }
-        Ok(response)
+        crate::native::pi::catalog(&self.cfg, job)
     }
     pub(crate) fn validate_job(&self, req: &Value, check_device: bool) -> Result<Option<Duration>> {
         ensure!(req["action"] == "start", "expected start");

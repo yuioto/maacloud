@@ -1,5 +1,6 @@
 //! End-to-end command authentication for MaaCloud.
 pub mod inbox;
+pub mod native;
 
 use anyhow::{Result, anyhow, ensure};
 use chacha20poly1305::{
