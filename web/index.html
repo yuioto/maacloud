@@ -17,9 +17,11 @@
 <option value="maafw">MaaFramework · PI v2</option><option value="inspect">Inspect resources or devices</option>
 </select></label>
 <div id="choices"></div>
-<label>Parameters<textarea spellcheck="false" id="params" rows="7"></textarea></label>
+<details id="editor" open><summary>Parameters · JSON</summary>
+<textarea aria-label="Parameters" spellcheck="false" id="params" rows="8"></textarea>
+<small>The task uses this JSON. Changing the form above regenerates it.</small></details>
 <label>Time limit (seconds)<input id="timeout" type="number" min="1" max="31622400" placeholder="Blank uses the node limit"></label>
-<details><summary>Schedule</summary>
+<details id="timing"><summary>Schedule</summary>
 <label>First run<input type="datetime-local" id="first"></label>
 <div class="actions"><button id="daily">Daily for 30 days</button></div>
 <label>Interval in minutes (0 runs once)<input id="interval" type="number" min="0" value="0"></label>

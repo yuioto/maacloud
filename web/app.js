@@ -167,6 +167,7 @@ async function changeEngine() {
   notice();
   $('choices').replaceChildren();
   const engine = $('engine').value;
+  $('editor').open = engine==='mock';
   if (engine === 'mock') params({seconds:3});
   if (engine === 'maa') renderClassic();
   if (engine === 'inspect') {
@@ -220,6 +221,7 @@ function editRecipe(request) {
   $('choices').replaceChildren(element('label','Recipe loaded. Review the parameters.'),
     button('Reset form',changeEngine));
   params(body);
+  $('editor').open=true;
   $('params').focus();
 }
 action($('loadRecipe'), async()=>{
@@ -276,6 +278,7 @@ async function selectNode() {
   $('recipeName').value='';
   $('engine').value = 'mock';
   $('timeout').value=$('first').value='';
+  $('timing').open=false;
   $('interval').value=0;
   $('count').value=$('grace').value=1;
   $('logs').hidden = $('plansBox').hidden = true;
@@ -341,11 +344,17 @@ function renderCatalog() {
   const fields = element('div','');
   fields.className='options';
   const items = [...project.tasks,...project.presets];
-  items.forEach((t,i) => select.add(new Option((i>=project.tasks.length?'Preset · ':'')+(t.label||t.name),i)));
+  items.forEach((t,i) => {
+    const label=t.label || t.name;
+    // Some headless installations lack an emoji font. Preserve the real task ID.
+    const title=label.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/u,'') || label;
+    select.add(new Option((i>=project.tasks.length?'Preset · ':'')+title,i));
+  });
   $('choices').replaceChildren(element('label',project.name+' · '+project.controller),select,fields);
   function choose() {
     const t = items[Number(select.value)];
     fields.replaceChildren();
+    fields.scrollTop=0;
     if (!t) return;
     if (Number(select.value)>=project.tasks.length) return params({preset:t.name});
     const values = Object.create(null);

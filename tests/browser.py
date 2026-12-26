@@ -158,7 +158,7 @@ def test(root):
             wait("document.querySelector('#timeout').value==='120'")
             assert json.loads(page.input_value("#params")) == {"tasks": [fight]}
             assert not page.locator("#runs .row").count()
-            page.click("summary")
+            page.click("#timing summary")
             page.click("#daily")
             page.fill("#first", time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 1800)))
             page.click("#schedule")
