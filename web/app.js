@@ -89,11 +89,56 @@ async function refresh() {
   } finally { refreshing = false; }
 }
 const params = obj => { $('params').value = JSON.stringify(obj,null,2); };
+function renderClassic() {
+  const tasks = capabilities?.maa_tasks || [];
+  params({tasks:[]});
+  if (!tasks.length) return notice('This node has no classic MAA tasks enabled. Check maa and maa_tasks in local.json.');
+  if (!capabilities.adb) notice('Set the ADB serial in local.json on the node before running game tasks.');
+  const labels = {Fight:'Farm stage',StartUp:'Wake client',Recruit:'Recruitment',Infrast:'Base shifts',
+    Mall:'Collect credits',Award:'Claim rewards',Roguelike:'Integrated Strategies',Reclamation:'Reclamation Algorithm'};
+  const select=element('select','');
+  const fields=element('div','');
+  for (const name of tasks) select.add(new Option(labels[name] ? labels[name]+' · '+name : name,name));
+  $('choices').replaceChildren(element('label','MaaCore · Allowed tasks'),select,fields);
+  select.onchange=()=>{
+    fields.replaceChildren();
+    const type=select.value;
+    const defaults={
+      Fight:{stage:'1-7',times:1,medicine:0,stone:0},
+      StartUp:{client_type:'Official',start_game_enabled:true},
+      Recruit:{select:[4,5,6],confirm:[],times:0},
+      Infrast:{facility:['Mfg','Trade','Control','Power','Reception','Office','Dorm']},
+      Mall:{shopping:false}
+    };
+    const settings=defaults[type] || {};
+    const show=()=>params({tasks:[{type,params:settings}]});
+    function field(key,title,numeric=false) {
+      const input=element('input','');
+      input.value=settings[key];
+      input.required=true;
+      if (numeric) {input.type='number'; input.min='1'; input.step='1';}
+      input.oninput=()=>{
+        settings[key]=numeric ? input.valueAsNumber : input.value.trim();
+        show();
+      };
+      const label=element('label',title);
+      label.append(input);
+      fields.append(label);
+    }
+    if (type==='Fight') {
+      field('stage','Stage');
+      field('times','Runs',true);
+    } else if (type==='StartUp') field('client_type','Client version');
+    show();
+  };
+  select.onchange();
+}
 async function changeEngine() {
+  notice();
   $('choices').replaceChildren();
   const engine = $('engine').value;
   if (engine === 'mock') params({seconds:3});
-  if (engine === 'maa') params({tasks:[{type:'Fight',params:{stage:'1-7',times:1}}]});
+  if (engine === 'maa') renderClassic();
   if (engine === 'inspect') {
     const choice=element('select','');
     choice.add(new Option('Classic MAA','maa'));
@@ -111,6 +156,9 @@ async function changeEngine() {
   }
 }
 function job() {
+  for (const input of $('choices').querySelectorAll('input')) {
+    if (!input.reportValidity()) throw Error('Check the task parameters.');
+  }
   return {...JSON.parse($('params').value),engine:$('engine').value,action:'start'};
 }
 action($('start'), async () => {await call(job()); await refresh();});
