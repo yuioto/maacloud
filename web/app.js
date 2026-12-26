@@ -123,19 +123,22 @@ function renderClassic() {
   const tasks = capabilities?.maa_tasks || [];
   params({tasks:[]});
   if (!tasks.length) return notice('This node has no classic MAA tasks enabled. Check maa and maa_tasks in local.json.');
-  if (!capabilities.adb) notice('Set the ADB serial in local.json on the node before running game tasks.');
+  const desktop = ['x11','rrwl'].includes(capabilities.maa_backend);
+  if (!desktop && !capabilities.adb) notice('Set the ADB serial in local.json on the node before running game tasks.');
+  if (desktop && !capabilities.maa_input) notice('This window is read-only. Enable x11.input on the node to run tasks.');
   const labels = {Fight:'Farm stage',StartUp:'Wake client',Recruit:'Recruitment',Infrast:'Base shifts',
     Mall:'Collect credits',Award:'Claim rewards',Roguelike:'Integrated Strategies',Reclamation:'Reclamation Algorithm'};
   const select=element('select','');
   const fields=element('div','');
   for (const name of tasks) select.add(new Option(labels[name] ? labels[name]+' · '+name : name,name));
-  $('choices').replaceChildren(element('label','MaaCore · Allowed tasks'),select,fields);
+  const label = desktop ? 'MaaCore · Running '+capabilities.maa_backend+' window' : 'MaaCore · Allowed tasks';
+  $('choices').replaceChildren(element('label',label),select,fields);
   select.onchange=()=>{
     fields.replaceChildren();
     const type=select.value;
     const defaults={
       Fight:{stage:'1-7',times:1,medicine:0,stone:0},
-      StartUp:{client_type:'Official',start_game_enabled:true},
+      StartUp:{client_type:'Official',start_game_enabled:!desktop},
       Recruit:{select:[4,5,6],confirm:[],times:0},
       Infrast:{facility:['Mfg','Trade','Control','Power','Reception','Office','Dorm']},
       Mall:{shopping:false}
@@ -174,6 +177,8 @@ async function changeEngine() {
   if (engine === 'inspect') {
     const choice=element('select','');
     choice.add(new Option('Classic MAA','maa'));
+    if (capabilities?.maa && ['x11','rrwl'].includes(capabilities.maa_backend))
+      choice.add(new Option('MaaCore · Window capture (read-only)','maa_window'));
     choice.add(new Option('MaaFramework · PI v2','maafw'));
     if (capabilities?.adb) choice.add(new Option('Android boot status','adb'));
     if (capabilities?.rrwl) choice.add(new Option('rrwl window status','rrwl'));
