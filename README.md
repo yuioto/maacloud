@@ -1,53 +1,39 @@
 # MaaCloud
 
-Early Rust prototype for local automation nodes. The current library covers
-short-lived authenticated packets and durable replay rejection. The example
-runs both roles in one process with fresh keys. It does not start a network
-listener, install an automation engine or send commands to a game.
+Run classic MAA or MaaFramework ProjectInterface v2 projects on your own devices. The coordinator manages the node registry, heartbeats, and encrypted message delivery. Execution nodes run tasks. The trusted client handles signing, decryption, and display. Remote video uses a direct WebRTC connection.
 
-## Local smoke test
+## Try standalone mode
 
-With the rrwl repository next to this checkout, use two terminals under
-the same user and XDG_RUNTIME_DIR. Build with Rust 2024 and SQLite development
-headers available.
+On Linux x86_64, install a Rust 2024 toolchain, C/C++ build tools, CMake, and pkg-config, then run the commands below.
 
 ```sh
-# Terminal A
-cd ../rrwl
-cargo build --release
-RRWL_INSTANCE=demo RRWL_LAYOUT=fullscreen target/release/rrwl serve 1280 720
+cargo build --locked --release
+./target/release/maacloud standalone
 ```
 
-```sh
-# Terminal B, starting in maacloud
-RRWL_INSTANCE=demo cargo run --example rrwl -- ../rrwl/target/release/rrwl
-cargo test
-```
+Open the local link printed in the terminal and choose a mock task under “New task”. When it finishes, click “Log”. By default, MaaCloud stores identities and the database in the state subdirectory of the current directory. The UI listens on 127.0.0.1:8787. Use `maacloud standalone /path/to/state 8790` to change the directory and port. Keep the link and local files private.
 
-The only allowed action in this demo is `output.info`. It prints the verified
-reply after reopening a temporary SQLite WAL journal and checking rejection
-of the same command. The executable path comes from local arguments. No
-executable or shell string comes from the packet.
+A single executable bundles the web UI, SQLite, and node adapter scripts. Mock tasks run without Python. Install the actual engines, project packages, ADB, and media codec dependencies on each node as needed. The repository excludes game accounts, commercial assets, and third-party engines.
 
-## Protocol boundaries
+## User guides
 
-* Pin the sender's ML-DSA-65 verification key locally. Provision the intended
-  recipient's ML-KEM-768 key over a trusted channel. Each endpoint needs
-  separate signing and encryption keys. Use unique keys per node.
-* The binary packet starts with the NUL-terminated command or result domain,
-  a 16-byte ticket ID, two big-endian Unix timestamps (u64 seconds), and a
-  1088-byte KEM ciphertext. Authenticate these bytes as AEAD associated data.
-  A new ML-KEM encapsulation supplies a fresh 32-byte key **per packet**.
-  ChaCha20-Poly1305 uses nonce zero exactly once per key. Never cache or
-  reuse this key. Sign the entire header and encrypted body including tag.
-  Append the 3309-byte signature. Limit plaintext to 1 MiB.
-* Use unique random ticket IDs with a lifetime of at most 60 seconds. A reply
-  echoes the original ticket and must arrive within its lifetime. This is
-  suitable for immediate acknowledgements. Long tasks need separate events.
-* Only pass a trusted local clock and persistent agent database to Inbox.
-  An ID is claimed before dispatch, so a crash can lose work. Receipts remain
-  in the database. A restored or deleted database loses replay history.
-* The format is experimental and has not been independently reviewed.
-  Static recipient keys do not provide forward secrecy. Packet sizes, ticket
-  IDs and times remain visible. Pairing, revocation, permission policy and
-  the relay are still future work.
+- [Pairing, remote deployment, command line, and scheduling](docs/deployment.md)
+- [Classic MAA, MaaEnd, rrwl, and WebRTC](docs/engines.md)
+- [Security boundaries and message formats](docs/security.md)
+- [Testing and compatibility](docs/testing.md)
+
+## Design
+
+| Process | Stored state | Network |
+|---|---|---|
+| serve | SQLite WAL, last-seen times for nodes, transport credential hashes, and a short-lived queue of encrypted messages | HTTP, with external HTTPS termination required across machines |
+| agent | Authorization keys, device settings, run history, offline schedules, and logs | Polls the coordinator and connects over WebRTC on demand |
+| ui / call | Local signing and decryption keys, node public keys | The client connects directly to the node for media and sends commands through the coordinator |
+
+Each node binds to one execution instance. Use distinct configurations and instance names for multiple instances. Each instance runs only one task at a time. Stop automation before taking control of input. The user signs schedule authorizations, which the node stores locally. The coordinator alone cannot forge new commands, though the control plane can refuse delivery. The security design has yet to undergo an independent audit.
+
+The current implementation is suitable for personal self-hosting trials on trusted devices. It includes one-way offline pairing, one operator identity per node, HTTP short polling, and SQLite. It provides no public multi-tenant management, TURN relay service, or remote API for arbitrary command execution.
+
+## License
+
+The original platform code is dual-licensed under MIT or Apache-2.0. Dependencies and external projects retain their own licenses. Follow the terms of use for your games and devices.
