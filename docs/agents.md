@@ -55,7 +55,7 @@ The assistant starts with read access to a minimal overview and open incident me
 | `incident` | None | Read the latest pending failure, phase and response choices |
 | `observe` | `id` | Receive a permitted image crop, frame token, original crop size and named targets |
 | `recover` | `id`, `frame`, `button` | Request a single approved tap and get a follow-up crop |
-| `respond` | `id`, `decision` | Request an offered `review`, `pause` or `probe` with local permission |
+| `respond` | `id`, `decision` | Request `review`, `pause` or `probe` when offered, or flag a suspected cause from the latest observation |
 | `run_job` | `name`, `request_id` | Start a fixed local job with no parameter overrides |
 | `stop_job` | `id` | Stop only a currently running assistant job if permitted |
 
@@ -76,6 +76,8 @@ To opt in to actions, merge this example into `state/agent/home/local.json`. The
 Both permission flags default to false. Use up to 32 aliases. Aliases and request IDs use 1–48 ASCII letters, digits, underscores or hyphens. Reuse the same ID after an uncertain reply. Each new attempt consumes a slot before launch, even if it fails. The default per-alias cooldown is 300 seconds and the default shared limit is ten starts in a rolling 24 hours. Review actual game costs before adding real jobs. Never let an agent invent another ID to repeat an uncertain action.
 
 An empty `choices` array means the assistant cannot use `respond`. Visual permissions are separate. If a recovery reply is lost, match the run ID in `node_overview` and check its `incident` field. A missing or unknown outcome requires manual inspection. Do not repeat the tap.
+
+After an authorized observation, the same role has 30 seconds to select a suggestion from the crop's `reviews` list. The console labels possible network, login, update, maintenance and dialog issues for the owner. This also works when `buttons` is empty. These suggestions never issue input or change the schedule. A suggestion can be wrong. Inspect the device before acting on it.
 
 ## Handle failures automatically
 
@@ -105,6 +107,21 @@ For model assistance, supply the full URL of a compatible [chat completions endp
 * For a one-time readiness check, set `incident_probe` to `adb` or `rrwl` on a matching node. A failed check cannot start another check. A response cannot replay a failed task. Pausing requires the same failing schedule occurrence and expires after five minutes.
 
 The model receives a short classification and the node's current choices. Only a request with multiple choices needs inference. Invalid replies, unavailable endpoints and timeouts fall back to the local rule. A valid response must still pass the node's current checks. Review the resulting state in the console.
+
+### First offline setup
+
+On a standalone node already configured for ADB, save the model example as `state/agent/local/model.json` and change the URL and model name to match your installed service. Merge these two fields into `state/agent/local/local.json`, preserving your other settings.
+
+```json
+{
+  "local_model": "model.json",
+  "incident_probe": "adb"
+}
+```
+
+For a configured rrwl seat, use `"incident_probe":"rrwl"`. Restart `maacloud standalone`. The model can now request a readiness check on an eligible failure with no screenshot or tap permission. No extra signing profile is needed. Check **Needs review** for the original failure and the separate probe result. A successful probe only confirms device readiness.
+
+The node reports a permitted model choice or a fallback in its process log without printing the prompt or answer. Test with a disposable device first. A small model may flag even an obvious dialog for manual review. For offline operation, preload the model and verify that its server works without network access.
 
 ## Optional visual handoff
 
