@@ -65,7 +65,7 @@ MAA_ROOT=/opt/maa .venv/bin/python tests/engines.py
 Run these tests only on trusted local projects. See [Runtime environment](engines.md) for details.
 
 ```sh
-# Only load and check the two configured engines, without starting a game
+# Check classic MAA, PI v2, or both as configured, without starting a game
 MAACLOUD=target/release/maacloud python3 tests/installed.py state/agent/local/local.json
 
 # Optional. Test both MaaEnd Linux v2.23.0 extensions with matching Python bindings

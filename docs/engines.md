@@ -57,6 +57,23 @@ First check resources with `{"action":"start","engine":"inspect","target":"maa"}
 
 The console shows only the task types allowed by the node. Sanity farming defaults to one run with zero Sanity Potions and zero Originite Prime. The recruitment example only evaluates tags. Switching tasks regenerates the JSON parameters. Check the client version and task details before starting. Available parameters and stages depend on the [MAA integration API](https://docs.maa.plus/zh-cn/protocol/integration.html) and the local version.
 
+### Official server daily routine
+
+If the node allows both StartUp and Award, select “CN daily routine” from the classic MAA dropdown. Select only the steps you need, review the generated task parameters, and run the routine once. For desktop windows, open the game and sign in beforehand. Handle login confirmations, agreements, or voice selection locally before proceeding.
+
+| Step | Selected by default | Behavior |
+|---|---|---|
+| StartUp | On | On desktop, controls only the bound window. Clear this option if you are already on the home screen |
+| 1-7 | Off | One Auto Deploy run with the series count set to 1 |
+| Current Annihilation | Off | One run that may consume a PRTS Annihilation Proxy Card. Check weekly progress in the game first |
+| Credits | On | Visit friends, with shopping and credit battles disabled |
+| Base | Off | MAA rotates staff automatically, changing assigned Operators. Drone acceleration and restocking are disabled |
+| Mission rewards | On | Claim daily and weekly mission rewards only, excluding mail and recruitment rewards |
+
+Both battle types disable Sanity Potions, expiring potions, and Originite Prime refills. The UI shows only steps allowed by the node. Saving a template preserves your current selections. Before creating a recurring schedule, check whether you want to repeat battles and shift changes.
+
+The task log extracts task status, facility steps, and available settlement counts from [MaaCore callbacks](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/docs/zh-cn/protocol/callback-schema.md). It shows only predefined names and numbers within limited ranges, omitting accounts, Operator lists, and raw callbacks. Task chain completion alone cannot confirm that a battle took place or rewards were credited. If callbacks lack settlement details, check the game before deciding whether to rerun the task. Debug files generated locally by third-party engines may contain sensitive data.
+
 The default maa_touch_mode is adb. Depending on the device, you can switch to minitouch, maatouch, or MaaFwAdb. These alternatives may need to write helper programs to the device. Enable them only as needed.
 
 ## Linux windows
