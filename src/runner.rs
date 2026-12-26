@@ -2,6 +2,7 @@
 mod active;
 mod delegated;
 mod game;
+mod incidents;
 use crate::identity::{encode, field, random};
 use active::Active;
 use anyhow::{Result, ensure};
@@ -258,11 +259,13 @@ impl Runner {
                 COMMIT;",
             )?;
         }
+        incidents::install(&db)?;
         // An interrupted run might already have changed the game state.
         db.execute_batch(
             "BEGIN IMMEDIATE;
             UPDATE schedules SET paused=1 WHERE remaining>0 AND
                (last='claimed' OR last IN (SELECT id FROM runs WHERE state='running'));
+            UPDATE schedules SET last='interrupted' WHERE last='claimed';
             UPDATE runs SET state='unknown' WHERE state='running';
             COMMIT;",
         )?;
@@ -457,6 +460,7 @@ impl Runner {
                 self.template(req)
             }
             "catalog" => self.catalog(None),
+            "acknowledge" => self.acknowledge(field(req, "id")?),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
@@ -502,6 +506,7 @@ impl Runner {
                 Ok(json!({
                     "plans":self.schedule(&json!({"action":"plans"}))?,
                     "templates":self.templates()?,
+                    "incidents":self.incident_history()?,
                     "runs":rows,"busy":self.busy(),
                     "session_id":self.session.as_ref().map(|(worker, _)| &worker.id),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),

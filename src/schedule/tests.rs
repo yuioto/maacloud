@@ -24,6 +24,8 @@ fn failed_preflight_leaves_a_private_log_without_replaying_the_slot() -> Result<
     let run = &status["runs"][0];
     assert_eq!(status["runs"].as_array().unwrap().len(), 1);
     assert_eq!(run["state"], "failed");
+    assert_eq!(status["incidents"][0]["kind"], "start_failed");
+    assert_eq!(status["incidents"][0]["id"], run["id"]);
     assert_eq!(status["plans"][0]["last"], run["id"]);
     assert_eq!(status["plans"][0]["remaining"], 4);
     assert_eq!(status["plans"][0]["next"], first + 60);
@@ -36,6 +38,12 @@ fn failed_preflight_leaves_a_private_log_without_replaying_the_slot() -> Result<
     );
     assert!(!log.to_string().contains("private-"));
     assert!(!status.to_string().contains("private-"));
+    let ack = json!({"action":"acknowledge","id":run["id"]});
+    runner.execute(&ack)?;
+    drop(runner);
+    let mut runner = Runner::load(tmp.path(), json!({}))?;
+    assert!(runner.execute(&ack).is_err());
+    assert!(runner.execute(&json!({"action":"status"}))?["incidents"][0]["reviewed"].is_number());
     Ok(())
 }
 
@@ -116,6 +124,7 @@ fn catch_up_once_and_skip_expired_windows() -> Result<()> {
     let status = r.execute(&json!({"action":"status"}))?;
     assert_eq!(status["plans"][0]["remaining"], 0);
     assert_eq!(status["plans"][0]["last"], "missed");
+    assert_eq!(status["incidents"][0]["kind"], "missed");
     assert_eq!(status["runs"].as_array().unwrap().len(), 1);
     Ok(())
 }
@@ -162,6 +171,8 @@ fn uncertain_or_timed_out_jobs_pause_later_runs() -> Result<()> {
         let status = r.execute(&json!({"action":"status"}))?;
         assert_eq!(status["plans"][0]["paused"], true);
         assert_eq!(status["plans"][0]["remaining"], 4);
+        assert_eq!(status["incidents"][0]["kind"], status["runs"][0]["state"]);
+        assert_eq!(status["incidents"].as_array().unwrap().len(), 1);
         assert_eq!(
             status["runs"][0]["state"],
             if interrupted { "unknown" } else { "timed_out" }

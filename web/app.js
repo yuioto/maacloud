@@ -101,7 +101,7 @@ async function refresh() {
     $('plansBox').hidden = !data.plans.length;
     $('plans').replaceChildren();
     for (const p of data.plans) {
-      const status = {claimed:'Claimed',failed:'Failed to start',missed:'Missed'};
+      const status = {claimed:'Claimed',failed:'Failed to start',missed:'Missed',interrupted:'Interrupted'};
       const last = p.last ? status[p.last] || logButton(p.last,'Last log') : '';
       const toggle = p.remaining ? button(p.paused?'Resume':'Pause',async()=>{
         await call({action:p.paused?'resume':'pause',id:p.id});
