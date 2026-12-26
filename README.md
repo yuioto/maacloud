@@ -4,7 +4,7 @@ Run classic MAA or MaaFramework ProjectInterface v2 projects on your own devices
 
 ## Try standalone mode
 
-On Linux x86_64, install a Rust 2024 toolchain, C/C++ build tools, CMake, and pkg-config, then run the commands below.
+On Linux x86_64, install a Rust 2024 toolchain, C/C++ build tools, CMake, and pkg-config before running the following commands.
 
 ```sh
 cargo build --locked --release
@@ -15,6 +15,10 @@ Open the local link printed in the terminal and choose a mock task under “New 
 
 A single executable bundles the web UI, SQLite, and node adapter scripts. Mock tasks run without Python. Install the actual engines, project packages, ADB, and media codec dependencies on each node as needed. The repository excludes game accounts, commercial assets, and third-party engines.
 
+## Unattended operation
+
+Prepare the authorized device and game environment, check the resources, then verify the task with one manual run. Save the task as a node template and append steps for the same engine as needed. Expand “Schedule”, choose the first run time and “Daily for 30 days”, then review the runtime limit and grace period before saving the schedule. As long as the execution node and device remain available, runs continue even if you close the web page or temporarily lose the coordinator. After a timeout or unexpected interruption, check the device before resuming the schedule.
+
 ## User guides
 
 - [Directory layout, database, communication, and roadmap](docs/architecture.md)
@@ -22,6 +26,7 @@ A single executable bundles the web UI, SQLite, and node adapter scripts. Mock t
 - [Classic MAA, MaaEnd, rrwl, and WebRTC](docs/engines.md)
 - [Security boundaries and message formats](docs/security.md)
 - [Testing and compatibility](docs/testing.md)
+- [Unattended automation projects and design trade-offs](docs/alternatives.md)
 
 ## Design
 
