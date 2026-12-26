@@ -52,6 +52,8 @@ class Android:
     def release(self):
         self.down = None
 
+    close = release
+
 
 async def main():
     msg = json.load(sys.stdin)
@@ -136,7 +138,7 @@ async def main():
     except asyncio.TimeoutError:
         pass
     finally:
-        source.release()
+        source.close()
         await pc.close()
 
 

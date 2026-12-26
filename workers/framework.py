@@ -178,4 +178,4 @@ def framework(cfg, job):
                     process.kill()
                     process.wait()
         if display:
-            display.release()
+            display.close()

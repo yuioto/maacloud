@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import socket
 import struct
 import time
@@ -18,23 +19,45 @@ class Display:
                 name += "-" + os.environ["RRWL_INSTANCE"]
             self.socket = str(Path(os.environ["XDG_RUNTIME_DIR"]) / name / "control.sock")
         self.held = set()
+        self.guard = None
+
+    def exchange(self, sock, req):
+        sock.settimeout(5)
+        sock.connect(self.socket)
+        sock.sendall(json.dumps(req).encode() + b"\n")
+        with sock.makefile("rb") as stream:
+            header = stream.read(5)
+            if len(header) != 5:
+                raise RuntimeError("rrwl closed the connection")
+            status, n = struct.unpack(">BI", header)
+            if n > 4096 * 4096 * 4:
+                raise ValueError("oversized response")
+            payload = stream.read(n)
+            if len(payload) != n or status:
+                raise RuntimeError("rrwl request failed")
+            return payload
+
+    def guard_input(self):
+        if self.guard is not None:
+            if select.select([self.guard], [], [], 0)[0]:
+                raise RuntimeError("rrwl input guard disconnected")
+            return
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            self.exchange(sock, {"op": "guard", "window": self.window})
+        except BaseException:
+            sock.close()
+            raise
+        self.guard = sock
 
     def request(self, file, data=None):
         req = {"op": "read", "path": f"/windows/{self.window}/{file}"}
         if data is not None:
+            if file == "input":
+                self.guard_input()
             req.update(op="write", data=data)
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(5)
-            sock.connect(self.socket)
-            sock.sendall(json.dumps(req).encode() + b"\n")
-            with sock.makefile("rb") as stream:
-                status, n = struct.unpack(">BI", stream.read(5))
-                if n > 4096 * 4096 * 4:
-                    raise ValueError("oversized response")
-                payload = stream.read(n)
-                if len(payload) != n or status:
-                    raise RuntimeError("rrwl request failed")
-                return payload
+            return self.exchange(sock, req)
 
     def capture(self):
         import numpy as np
@@ -63,6 +86,12 @@ class Display:
                 self.press(kind, code, False)
             except (OSError, RuntimeError):
                 self.held.discard((kind, code))
+
+    def close(self):
+        self.release()
+        if self.guard is not None:
+            self.guard.close()
+            self.guard = None
 
 
 def rrwl_controller(display):
