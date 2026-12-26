@@ -27,7 +27,18 @@ def test(root):
     sp.run([exe, "provision", root, "test"], check=True)
     local = root / "agent/test"
     local.mkdir()
-    (local / "local.json").write_text(json.dumps(setup(local)))
+    cfg = setup(local)
+    cfg["controller"] = "My phone"
+    pi_file = local / "interface.json"
+    pi = json.loads(pi_file.read_text())
+    pi["controller"][0]["name"] = cfg["controller"]
+    pi["option"]["Private"] = {
+        "type": "input",
+        "inputs": [{"name": "pwd", "password": True, "default": "HIDDEN-DEFAULT"}],
+    }
+    pi["task"].append({"name": "Login", "entry": "Inspect", "option": ["Private"]})
+    pi_file.write_text(json.dumps(pi))
+    (local / "local.json").write_text(json.dumps(cfg))
     profile = "test.secret.json"
     relay = launch(["serve", root / "relay", "127.0.0.1:0"])
     agent = None
@@ -47,6 +58,25 @@ def test(root):
             return json.loads(out)["data"]
 
         assert not call(action="status")["busy"]
+        catalog = call(action="catalog")
+        assert catalog["adb"] and catalog["options"]["Private"]["locked"]
+        assert "HIDDEN-DEFAULT" not in json.dumps(catalog)
+        task = {"name": "Login", "option": {"Private": {"pwd": "PRIVATE-MARKER"}}}
+        request = {
+            "action": "template_save",
+            "name": "login",
+            "job": {"action": "start", "engine": "maafw", "tasks": [task]},
+        }
+        result = sp.run(
+            [exe, "call", url, root / "client" / profile, "-"],
+            input=json.dumps(request),
+            capture_output=True,
+            text=True,
+            timeout=18,
+        )
+        assert result.returncode and "password" in json.loads(result.stdout)["error"]
+        assert not call(action="templates")
+        assert not (local / "commands").exists()
         run = call(action="start", engine="mock", seconds=0.1, note="PRIVATE-MARKER")
         time.sleep(0.4)
         assert call(action="status")["runs"][0]["state"] == "succeeded"
