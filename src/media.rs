@@ -7,6 +7,11 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 impl Runner {
+    pub(crate) fn control_enabled(&self) -> bool {
+        self.cfg["allow_control"] == true
+            && (self.cfg["video"] != "x11" || self.cfg["x11"]["input"] == true)
+    }
+
     pub(crate) fn session(&mut self, req: &Value) -> Result<Value> {
         if req["action"] == "disconnect" {
             if let Some((worker, _)) = &mut self.session {
@@ -18,7 +23,7 @@ impl Runner {
         }
         ensure!(self.session.is_none(), "session already active");
         ensure!(
-            matches!(self.cfg["video"].as_str(), Some("adb" | "rrwl")),
+            matches!(self.cfg["video"].as_str(), Some("adb" | "rrwl" | "x11")),
             "Enable video in the node configuration"
         );
         let sdp = field(req, "sdp")?;
@@ -28,7 +33,7 @@ impl Runner {
         );
         let control = req["control"] == true;
         if control {
-            ensure!(self.cfg["allow_control"] == true, "Node has not authorized manual takeover");
+            ensure!(self.control_enabled(), "Node has not authorized manual takeover");
             // Process the confirmed stop and seat handover in one agent turn.
             // A stale confirmation cannot cancel a different run.
             if let Some(id) = req.get("stop_run_id") {
@@ -39,6 +44,8 @@ impl Runner {
         let mut worker = Worker::launch(
             &self.dir,
             concat!(
+                include_str!("../workers/x11.py"),
+                "\n",
                 include_str!("../workers/display.py"),
                 "\n",
                 include_str!("../workers/media.py")

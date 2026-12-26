@@ -512,7 +512,7 @@ impl Runner {
                     "templates":self.templates()?,
                     "runs":rows,"busy":self.busy(),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
-                    "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,
+                    "video":self.cfg["video"],"control":self.control_enabled(),
                     "rrwl":self.uses_rrwl(),
                     "maa_backend":self.cfg["maa_backend"],
                     "maa_input":self.cfg["maa_backend"]!="x11" || self.cfg["x11"]["input"]==true,

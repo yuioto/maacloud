@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
     from workers.display import Display
+    from workers.x11 import X11Window
 
 import asyncio
 import json
@@ -59,7 +60,9 @@ async def main():
     msg = json.load(sys.stdin)
     cfg, job = msg["local"], msg["job"]
     control = job.get("control") is True and cfg.get("allow_control") is True
-    source = Android(cfg) if cfg.get("video") == "adb" else Display(cfg)
+    source = {"adb": Android, "rrwl": Display, "x11": X11Window}[cfg["video"]](cfg)
+    if isinstance(source, X11Window):
+        control = control and source.input
     servers = [RTCIceServer(urls=cfg["stun"])] if cfg.get("stun") else []
     pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
     done = asyncio.Event()
@@ -71,9 +74,17 @@ async def main():
     class Screen(VideoStreamTrack):
         async def recv(self):
             pts, base = await self.next_timestamp()
-            pixels = await asyncio.to_thread(source.capture)
-            size[:] = pixels.shape[:2]
-            frame = VideoFrame.from_ndarray(pixels, format="rgba")
+            try:
+                pixels = await asyncio.to_thread(source.capture)
+                size[:] = pixels.shape[:2]
+                frame = VideoFrame.from_ndarray(pixels, format="rgba")
+                if isinstance(source, X11Window) and max(size) > 1280:
+                    # Keep original coordinates for input. Bound encoder cost on HiDPI displays.
+                    w, h = [max(2, round(n * 640 / max(size)) * 2) for n in reversed(size)]
+                    frame = frame.reformat(width=w, height=h, format="yuv420p")
+            except Exception:
+                done.set()
+                raise
             frame.pts, frame.time_base = pts, base
             return frame
 
@@ -101,7 +112,7 @@ async def main():
                 kind = e["type"]
                 if kind == "release":
                     source.release()
-                elif kind == "key" and isinstance(source, Display):
+                elif kind == "key" and not isinstance(source, Android):
                     code = int(e["code"])
                     if 1 <= code <= 255:
                         source.press("key", code, e["down"] is True)

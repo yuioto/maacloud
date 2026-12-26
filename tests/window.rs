@@ -36,3 +36,17 @@ fn require_explicit_local_window_and_permission() -> anyhow::Result<()> {
     assert!(node.execute(&job).is_err());
     Ok(())
 }
+
+#[test]
+fn reject_takeover_of_a_view_only_window_before_stopping_a_job() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let cfg = json!({"video":"x11","x11":{"title":"private"},"allow_control":true});
+    let mut node = Runner::load(root.path(), cfg)?;
+    assert_eq!(node.execute(&json!({"action":"status"}))?["control"], false);
+    let run = node.execute(&json!({"action":"start","engine":"mock","seconds":15}))?;
+    let offer =
+        json!({"action":"offer","sdp":"v=0\r\nm=video 9","control":true,"stop_run_id":run["id"]});
+    assert!(node.execute(&offer).is_err());
+    assert_eq!(node.execute(&json!({"action":"status"}))?["busy"], true);
+    Ok(())
+}

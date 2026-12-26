@@ -422,7 +422,7 @@ function mediaState(running, text) {
   $('view').disabled = running || !capabilities?.video;
   $('control').disabled = running || !capabilities?.video || !capabilities.control;
   if (!running) $('idle').textContent = capabilities?.video ?
-    'Choose Watch or Take control to connect directly' : 'Set video to rrwl or adb in the node’s local.json';
+    'Choose Watch or Take control to connect directly' : 'Set video to rrwl, x11 or adb in the node’s local.json';
   $('disconnect').disabled = !running;
   $('media').textContent = text;
 }
