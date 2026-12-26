@@ -75,7 +75,11 @@ fn worker(root: &Path, scene: Scene) -> Result<()> {
             json!({"mode":0,"facility":["Mfg"]}),
             Some("staffing conflict"),
         ),
-        Scene::Defeat => ("Fight", json!({"stage":"","times":2}), Some("Battle failed")),
+        Scene::Defeat => (
+            "Fight",
+            json!({"stage":"","times":2}),
+            Some("Battle failed"),
+        ),
         Scene::Proxy => (
             "Fight",
             json!({"stage":"","times":1}),

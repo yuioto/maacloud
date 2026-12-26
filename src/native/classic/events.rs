@@ -101,10 +101,15 @@ impl State {
                     rooms.clear();
                 } else if code == 10002 && !rooms.is_empty() {
                     for (name, index) in rooms.iter() {
-                        let _ =
-                            writeln!(log, "MaaCore Infrast {name} {} received no shift confirmation", index + 1);
+                        let _ = writeln!(
+                            log,
+                            "MaaCore Infrast {name} {} received no shift confirmation",
+                            index + 1
+                        );
                     }
-                    return Some("A production facility is missing shift confirmation. Check the base overview");
+                    return Some(
+                        "A production facility is missing shift confirmation. Check the base overview",
+                    );
                 }
             }
             let status = match code {
@@ -127,8 +132,13 @@ impl State {
             let task = data["task"].as_str()?;
             match (chain, task) {
                 ("Infrast", "InfrastDormDoubleConfirmButton") if self.pending.is_some() => {
-                    let _ = writeln!(log, "MaaCore Infrast blocked a second confirmation due to a staffing conflict");
-                    return Some("A staffing conflict stopped the shift change. Check the base before continuing");
+                    let _ = writeln!(
+                        log,
+                        "MaaCore Infrast blocked a second confirmation due to a staffing conflict"
+                    );
+                    return Some(
+                        "A staffing conflict stopped the shift change. Check the base before continuing",
+                    );
                 }
                 ("Fight", "FightMissionFailed" | "FightMissionFailedAndStop") => {
                     let _ = writeln!(log, "MaaCore Fight Battle failed");
@@ -138,7 +148,9 @@ impl State {
                     return Some("Auto-Deploy error. Check the battle status");
                 }
                 ("Fight", "CloudRepeatStop") if self.at_limit == Some(false) => {
-                    return Some("Auto-Deploy indicator was not confirmed after battle. Further battles stopped");
+                    return Some(
+                        "Auto-Deploy indicator was not confirmed after battle. Further battles stopped",
+                    );
                 }
                 ("Fight", "StartButton1") if code == 20002 && self.at_limit.is_some() => {
                     self.at_limit = Some(
@@ -219,7 +231,10 @@ fn fight_info(what: &str, data: &Value, log: &mut impl Write) {
                 } else {
                     ""
                 };
-                let _ = writeln!(log, "MaaCore Fight weekly Annihilation progress {current}/{limit}{suffix}");
+                let _ = writeln!(
+                    log,
+                    "MaaCore Fight weekly Annihilation progress {current}/{limit}{suffix}"
+                );
             }
         }
         _ => (),
@@ -293,7 +308,9 @@ impl Events {
         let state = self.wait(Duration::from_secs(2), true);
         if !state.complete || state.failure.is_some() {
             if wake {
-                bail!("Startup failed. Check the login status and pop-ups. No further steps were sent");
+                bail!(
+                    "Startup failed. Check the login status and pop-ups. No further steps were sent"
+                );
             }
             bail!("{}", state.failure.unwrap_or(FAILED));
         }
@@ -408,8 +425,16 @@ mod tests {
     #[test]
     fn log_only_selected_completed_steps_in_the_expected_chain() {
         for (chain, task, message) in [
-            ("Fight", "CloudChecked", "detected the Auto-Deploy check mark"),
-            ("Fight", "StoneConfirm", "completed the Originium confirmation step"),
+            (
+                "Fight",
+                "CloudChecked",
+                "detected the Auto-Deploy check mark",
+            ),
+            (
+                "Fight",
+                "StoneConfirm",
+                "completed the Originium confirmation step",
+            ),
             ("Mall", "CollectCredit", "clicked Collect Credit"),
             ("Award", "ReceiveAward", "clicked Collect All"),
         ] {
@@ -448,7 +473,12 @@ mod tests {
             out,
             "MaaCore event 10002\nMaaCore Infrast Trade 1 received no shift confirmation\n"
         );
-        assert!(state.failure.unwrap().contains("missing shift confirmation"));
+        assert!(
+            state
+                .failure
+                .unwrap()
+                .contains("missing shift confirmation")
+        );
         log(&mut state, 10001, complete);
         assert!(state.pending.unwrap().is_empty());
         let mut invalid = room("Mfg", "EnterFacility");

@@ -14,7 +14,10 @@ pub(super) struct Budget {
 impl Budget {
     pub(super) fn add(&mut self, bytes: usize) -> Result<()> {
         self.bytes = self.bytes.saturating_add(bytes);
-        ensure!(self.bytes <= 16 * 1024 * 1024, "Expanded PI parameters are too large");
+        ensure!(
+            self.bytes <= 16 * 1024 * 1024,
+            "Expanded PI parameters are too large"
+        );
         Ok(())
     }
 }
@@ -33,7 +36,10 @@ fn checkbox<'a>(spec: &'a Value, value: &Value) -> Result<Vec<&'a Value>> {
         "PI checkbox selection count is outside the allowed range"
     );
     let choices = selected.iter().map(text).collect::<Result<HashSet<_>>>()?;
-    ensure!(choices.len() == selected.len(), "Duplicate PI checkbox selection");
+    ensure!(
+        choices.len() == selected.len(),
+        "Duplicate PI checkbox selection"
+    );
     let mut result = Vec::new();
     let mut names = HashSet::new();
     for case in cases {

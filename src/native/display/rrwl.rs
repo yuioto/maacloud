@@ -65,7 +65,10 @@ impl Rrwl {
             .context("Upgrade rrwl to enable automatic launch")?;
         match info["window_count"].as_u64() {
             Some(0) => {
-                ensure!(!pinned || next == self.id, "Next rrwl window does not match the local binding");
+                ensure!(
+                    !pinned || next == self.id,
+                    "Next rrwl window does not match the local binding"
+                );
                 let display = info["wayland_display"]
                     .as_str()
                     .filter(|name| {
@@ -93,7 +96,8 @@ impl Rrwl {
             }
             Some(1) => {
                 // Only a known ID may be reused, even if it is currently hidden.
-                self.read("info", 65536).context("rrwl already has another window")?;
+                self.read("info", 65536)
+                    .context("rrwl already has another window")?;
                 Ok(None)
             }
             _ => bail!("Cannot identify a unique rrwl window"),

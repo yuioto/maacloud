@@ -130,7 +130,9 @@ fn signed_window_jobs_and_browser_takeover() -> Result<()> {
             page.select("#engine", "maa")?;
             let choices = page.eval("$('choices').innerText")?;
             let text = choices.as_str().context("missing classic form")?;
-            ensure!(text.contains("UI scale to 100%") && text.contains("reuse an existing game window"));
+            ensure!(
+                text.contains("UI scale to 100%") && text.contains("reuse an existing game window")
+            );
             ensure!(
                 page.eval("JSON.parse($('params').value).tasks[0].params.start_game_enabled")?
                     == false

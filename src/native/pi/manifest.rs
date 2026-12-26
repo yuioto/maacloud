@@ -35,7 +35,10 @@ fn project_file(root: &Path, name: &str) -> Result<PathBuf> {
 
 fn jsonc(path: &Path, remaining: &mut u64) -> Result<Value> {
     let bytes = fs::metadata(path).map_err(|_| anyhow!(BAD_FILE))?.len();
-    ensure!(bytes <= FILE_LIMIT && bytes <= *remaining, "PI file is too large");
+    ensure!(
+        bytes <= FILE_LIMIT && bytes <= *remaining,
+        "PI file is too large"
+    );
     *remaining -= bytes;
     let source = fs::read_to_string(path).map_err(|_| anyhow!(BAD_FILE))?;
     let source = source.trim_start_matches('\u{feff}');
