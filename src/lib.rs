@@ -216,6 +216,7 @@ mod tests {
 pub mod agent;
 pub mod http;
 pub mod identity;
+mod media;
 pub mod queue;
 pub mod runner;
 mod schedule;

@@ -79,6 +79,7 @@ impl Drop for Worker {
 pub struct Runner {
     pub dir: PathBuf,
     pub cfg: Value,
+    pub(crate) session: Option<(Worker, bool)>,
     running: Option<Worker>,
     pub(crate) db: rusqlite::Connection,
 }
@@ -98,14 +99,20 @@ impl Runner {
         Ok(Self {
             dir: dir.canonicalize()?,
             cfg,
+            session: None,
             running: None,
             db,
         })
     }
     pub fn busy(&self) -> bool {
-        self.running.is_some()
+        self.running.is_some() || matches!(self.session, Some((_, true)))
     }
     pub fn tick(&mut self) -> Result<()> {
+        if let Some((worker, _)) = &mut self.session
+            && worker.done()?.is_some()
+        {
+            self.session = None;
+        }
         if let Some(w) = &mut self.running
             && let Some(ok) = w.done()?
         {
@@ -155,6 +162,7 @@ impl Runner {
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
         match field(req, "action")? {
+            "offer" | "disconnect" => self.session(req),
             "schedule" | "unschedule" | "plans" => self.schedule(req),
             "catalog" => self.catalog(),
             "start" => {
