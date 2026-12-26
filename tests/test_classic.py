@@ -2,11 +2,13 @@
 
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from workers.classic import _maa_event, _pc_fight_rules, _pc_rules, classic
+from workers.classic import _maa_event, _pc_fight_rules, _pc_rules, _pc_work_status, classic
 
 
 def logged(code, payload):
@@ -103,6 +105,34 @@ class ClassicEvents(unittest.TestCase):
 
 
 class PcFightRules(unittest.TestCase):
+    def test_sort_template_is_temporary_and_preserves_custom_installations(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            overlay = root / "overlay"
+            (overlay / "resource").mkdir(parents=True)
+            name = "InfrastOperListTabWorkStatusUnClicked"
+            src = root / "resource/template/InfrastPic/Filter" / f"{name}.png"
+            src.parent.mkdir(parents=True)
+            rules = {}
+            _pc_work_status(root, overlay, rules)
+            self.assertFalse(rules)
+            Image.new("RGB", (64, 22)).save(src)
+            _pc_work_status(root, overlay, rules)
+            self.assertFalse(rules)
+            Image.new("RGB", (58, 19)).save(src)
+            original = src.read_bytes()
+            _pc_work_status(root, overlay, rules)
+            self.assertEqual(src.read_bytes(), original)
+            self.assertEqual(rules[name]["template"][0], src.name)
+            self.assertEqual(rules[name]["templThreshold"], [0.7, 0.9])
+            target = overlay / "resource/template" / rules[name]["template"][1]
+            with Image.open(target) as output:
+                self.assertEqual(output.size, (54, 18))
+
     def test_local_desktop_selection_and_shifted_base_entrance(self):
         cfg = {"maa_backend": "x11"}
         job = {"engine": "maa", "tasks": [{"type": "Infrast"}]}
