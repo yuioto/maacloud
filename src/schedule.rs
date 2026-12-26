@@ -13,7 +13,7 @@ impl Runner {
         match field(req, "action")? {
             "schedule" => {
                 let job = &req["job"];
-                self.validate_job(job)?;
+                self.validate_job(job, true)?;
                 let first = req["first"].as_i64().unwrap_or(0);
                 let seconds = |key: &str, default: i64| match req.get(key) {
                     Some(v) => v.as_i64().ok_or_else(|| anyhow::anyhow!("invalid {key}")),

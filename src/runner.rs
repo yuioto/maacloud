@@ -185,6 +185,7 @@ impl Runner {
         let version: i64 = db.query_one("PRAGMA user_version", [], |row| row.get(0))?;
         ensure!(version <= 2, "jobs database needs a newer agent");
         db.execute_batch("PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS templates(name TEXT PRIMARY KEY,job TEXT NOT NULL,label TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,next INTEGER,every INTEGER,remaining INTEGER,job TEXT,last TEXT);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);")?;
         if version == 0 {
@@ -294,7 +295,7 @@ impl Runner {
         );
         Ok(serde_json::from_slice(&out.stdout)?)
     }
-    pub(crate) fn validate_job(&self, req: &Value) -> Result<Option<Duration>> {
+    pub(crate) fn validate_job(&self, req: &Value, check_device: bool) -> Result<Option<Duration>> {
         ensure!(req["action"] == "start", "expected start");
         let mut limit = None;
         for value in [self.cfg.get("max_run_seconds"), req.get("timeout")]
@@ -332,9 +333,10 @@ impl Runner {
             _ => anyhow::bail!("unknown engine"),
         }
         if !inspect {
-            if target == "maa"
-                || (self.cfg["backend"] != "rrwl"
-                    && matches!(self.cfg["controller"].as_str(), Some("ADB" | "CloudADB")))
+            if check_device
+                && (target == "maa"
+                    || (self.cfg["backend"] != "rrwl"
+                        && matches!(self.cfg["controller"].as_str(), Some("ADB" | "CloudADB"))))
             {
                 ensure!(
                     self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
@@ -382,11 +384,14 @@ impl Runner {
         match field(req, "action")? {
             "offer" | "disconnect" => self.session(req),
             "schedule" | "unschedule" | "plans" | "pause" | "resume" => self.schedule(req),
+            "templates" | "template_save" | "template_get" | "template_delete" => {
+                self.template(req)
+            }
             "catalog" => self.catalog(),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
-                let timeout = self.validate_job(req)?;
+                let timeout = self.validate_job(req, true)?;
                 let worker = Worker::launch(
                     &self.dir,
                     concat!(
@@ -438,6 +443,7 @@ impl Runner {
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(json!({
                     "plans":self.schedule(&json!({"action":"plans"}))?,
+                    "templates":self.templates()?,
                     "runs":rows,"busy":self.busy(),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,

@@ -220,4 +220,5 @@ mod media;
 pub mod queue;
 pub mod runner;
 mod schedule;
+mod templates;
 pub mod ui;
