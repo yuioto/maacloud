@@ -17,6 +17,8 @@ A single executable bundles the web UI, SQLite, and node adapter scripts. Mock t
 
 ## User guides
 
+- [Directory layout, database, communication, and roadmap](docs/architecture.md)
+
 - [Pairing, remote deployment, command line, and scheduling](docs/deployment.md)
 - [Classic MAA, MaaEnd, rrwl, and WebRTC](docs/engines.md)
 - [Security boundaries and message formats](docs/security.md)

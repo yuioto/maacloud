@@ -1,0 +1,56 @@
+# Architecture and protocol
+
+MaaCloud uses one Rust crate and one executable. For a distributed deployment, copy the binary and the appropriate configuration to each role’s host. Standalone mode runs all three roles in one process with the same signatures, encrypted queue, and execution path.
+
+## Source layout
+
+| Path | Responsibility |
+|---|---|
+| src/main.rs | Command-line entry point |
+| src/identity.rs, src/lib.rs, src/inbox.rs | Offline pairing, encryption, signature verification, and node-side deduplication |
+| src/http.rs, src/queue.rs | HTTP protocol, short-lived message delivery, heartbeats, and leases |
+| src/agent.rs, src/runner.rs, src/schedule.rs | Exclusive node access, process management, and offline schedules |
+| src/ui.rs, web/ | Trusted local signing service and embedded web UI |
+| src/media.rs, workers/media.py | Session authorization, WebRTC, and input from the client |
+| workers/classic.py | Classic MaaCore C API |
+| workers/pi.py, catalog.py, framework.py | PI v2 parsing, form data, and MaaFW calls |
+| workers/display.py | rrwl screen capture, input, and cleanup on disconnect |
+| tests/ | Rust unit tests, protocol tests, and acceptance tests with real processes and browsers |
+
+## Persistence
+
+The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node keeps its state in a separate directory.
+
+| Owner | Table | Keys and fields |
+|---|---|---|
+| Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time) |
+| Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, encrypted command, encrypted reply |
+| Node inbox.sqlite | processed_commands | id (primary key), expires. Committed with FULL synchronization before execution |
+| Node jobs.sqlite | runs | id (primary key), engine, state, started, ended, label |
+| Node jobs.sqlite | schedules | id (primary key), next, every, remaining, job, last, label |
+
+Pairing files are registered by node name. The coordinator keeps only the node name and token hashes for each role. It records the node’s online timestamp on the first poll. The node stores schedule parameters and logs locally in plaintext, protected by operating system permissions. Each run ID has its own log file. Log requests return encrypted replies. The run overview in the UI shows only short names.
+
+## Requests and replies
+
+The coordinator accepts `POST /v1/{node}/{operation}` with the caller’s role-specific Bearer token. Commands and replies use binary packets. Ticket ID lookups use unpadded Base64URL. For deployments across machines, use HTTPS and keep the client, coordinator, and node clocks synchronized.
+
+| Operation | Caller | Input | Output |
+|---|---|---|---|
+| submit | Client | Signed and encrypted command | Empty |
+| poll | Node | Empty | One command with a 10-second lease, or empty |
+| reply | Node | Signed and encrypted reply | Empty |
+| result | Client | Ticket ID | Matching reply, or empty |
+| seen | Client | Empty | Last poll time, only a hint that the node is online |
+
+1. The client generates a random 16-byte ID and sets a validity period of up to 60 seconds. For each packet it performs a fresh ML-KEM-768 encapsulation, encrypts the request with ChaCha20-Poly1305, then signs it with ML-DSA-65.
+2. The coordinator queues requests by node. Each node can have up to 64 unexpired tickets, including tickets with replies. Later requests trigger cleanup of expired data.
+3. The node verifies the signature with its locally pinned public key, checks the time and decrypted contents, records the ID durably, then executes the command according to local policy. A crash can leave a command unexecuted. After a timeout, the client should check the status first.
+4. The node signs the encrypted result using a separate domain for replies. The client checks the node signature, decrypted contents, time, and complete original ticket. Long tasks return a run ID first. Query status and logs separately.
+5. Video connections use the same encrypted requests to exchange SDP, with authorization bound to the DTLS fingerprint. Media and input travel directly between the browser and the node. See [security boundaries](security.md).
+
+## Roadmap
+
+Phase one provides standalone startup, signed commands, and mock execution. Phase two covers distributed deployment, exclusive access, reconnection, offline scheduling, and both engines. Phase three adds rrwl and ADB video capture and manual control. Each phase has its own [verification procedure](testing.md).
+
+For a larger deployment, implement `RelayBackend` and pass it to `http::serve_with`. Preserve per-node isolation, atomic lease acquisition, idempotent handling of duplicate replies, and expiration behavior during migration. Node keys, device bindings, and video traffic can stay outside the shared backend. Multi-tenancy, authorization by multiple users, online key rotation, and NAT relays are deferred to future releases.
