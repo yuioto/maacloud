@@ -90,12 +90,7 @@ def framework(cfg, job):
     if job["engine"] == "inspect":
         print("resources ready")
         return
-    selected = named(pi["preset"], job["preset"]) if "preset" in job else {}
-    items = selected["task"] if selected else job["tasks"]
-    plan = [resolve(pi, controller, resource, t, job.get("global", {})) for t in items
-            if t.get("enabled", True)]
-    if not plan:
-        raise ValueError("empty task list")
+    selected, plan = task_plan(pi, controller, resource, job)
     selection = job.get("pretask", {})
     if "pretask" in selected:
         selection = {t["name"]: t.get("option", {}) for t in selected["pretask"]

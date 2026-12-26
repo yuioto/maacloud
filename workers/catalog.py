@@ -24,6 +24,6 @@ def available(x):
 
 print(json.dumps({"name": pi["name"], "controller": ctrl,
                   "tasks": [subset(t) for t in pi["task"] if available(t)],
-                  "presets": [subset(p) for p in pi.get("preset", [])],
+                  "presets": [subset(p) for p in pi.get("preset", []) if available(p) and any(available(named(pi["task"], t["name"])) for t in p["task"] if t.get("enabled",True))],
                   "options": {k: subset(v) for k, v in pi.get("option", {}).items() if available(v)}},
                  ensure_ascii=False))

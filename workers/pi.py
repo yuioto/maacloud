@@ -107,7 +107,7 @@ def interpolate(obj, fields):
     return re.sub(r"\{([^{}]+)\}", lambda m: str(fields.get(m[1], m[0])), obj)
 
 
-def resolve(pi, controller, resource, item, global_values=None):
+def resolve(pi, controller, resource, item, global_values=None, preset=False):
     task = named(pi["task"], item["name"])
     ctrl = named(pi["controller"], controller)
     res = named(pi["resource"], resource)
@@ -166,6 +166,23 @@ def resolve(pi, controller, resource, item, global_values=None):
     for key in task.get("option", []):
         apply(key)
     unknown = set(item.get("option", {})) - used
-    if unknown:
+    if unknown and not preset:
         raise ValueError(f"inactive options: {sorted(unknown)}")
     return task["entry"], result
+
+def task_plan(pi, controller, resource, job):
+    selected = named(pi["preset"], job["preset"]) if "preset" in job else {}
+    if not active(selected, controller, resource):
+        raise ValueError("preset not supported by this controller")
+    items = selected["task"] if selected else job["tasks"]
+    plan = []
+    for item in items:
+        if not item.get("enabled", True):
+            continue
+        if selected and not active(named(pi["task"], item["name"]), controller, resource):
+            print("skipping incompatible task", item["name"])
+            continue
+        plan.append(resolve(pi, controller, resource, item, job.get("global", {}), bool(selected)))
+    if not plan:
+        raise ValueError("no compatible enabled tasks")
+    return selected, plan
