@@ -20,7 +20,7 @@ impl Game {
             .as_str()
             .filter(|s| !s.is_empty())
             .context("invalid game_profile")?;
-        let mut profile = Profile::read(dir.join(name)).context("invalid local game profile")?;
+        let profile = Profile::read(dir.join(name)).context("invalid local game profile")?;
         let backends = [("maa", "maa_backend"), ("project", "backend")]
             .into_iter()
             .filter(|(engine, _)| cfg[*engine].is_string())
@@ -50,10 +50,6 @@ impl Game {
                 .filter(|s| !s.is_empty())
                 .context("Automatic launch requires an rrwl control socket")?;
             let socket = std::path::absolute(dir.join(socket))?;
-            profile.env.insert(
-                "RRWL_SOCKET".into(),
-                socket.to_str().context("invalid socket")?.into(),
-            );
             cfg["socket"] = json!(socket);
             ensure!(
                 cfg.get("window")
@@ -95,8 +91,8 @@ impl Game {
             }
             _ => return Ok(()),
         }
-        self.session.ensure(&self.profile, || {
-            crate::native::game_present(cfg, &self.backend, self.pinned)
+        self.session.ensure_with(|| {
+            crate::native::prepare_game(cfg, &self.backend, self.pinned, self.profile.command()?)
         })?;
         Ok(())
     }

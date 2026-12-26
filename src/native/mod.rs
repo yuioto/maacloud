@@ -6,7 +6,7 @@ mod display;
 mod framework;
 mod media;
 pub(crate) mod pi;
-pub(crate) use display::game_present;
+pub(crate) use display::prepare_game;
 pub(crate) use framework::preflight_game;
 
 use crate::identity::{field, valid};

@@ -8,6 +8,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
+    process::Command,
     time::Duration,
 };
 
@@ -46,7 +47,12 @@ impl Rrwl {
         self.id
     }
 
-    pub(super) fn present(&self, cfg: &mut Value, pinned: bool) -> Result<bool> {
+    pub(super) fn prepare(
+        &self,
+        cfg: &mut Value,
+        pinned: bool,
+        mut command: Command,
+    ) -> Result<Option<Command>> {
         let request = json!({"op":"read","path":"/output/info"});
         let info: Value = serde_json::from_slice(&self.exchange(request, 65536)?.1)?;
         ensure!(
@@ -60,13 +66,35 @@ impl Rrwl {
         match info["window_count"].as_u64() {
             Some(0) => {
                 ensure!(!pinned || next == self.id, "Next rrwl window does not match the local binding");
+                let display = info["wayland_display"]
+                    .as_str()
+                    .filter(|name| {
+                        name.starts_with("wayland-rrwl")
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    })
+                    .context("invalid rrwl display")?;
+                // Clear any inherited desktop route before handing off. This
+                // also supports a direct Wayland program, without a wrapper.
+                command
+                    .env_remove("DISPLAY")
+                    .env_remove("XAUTHORITY")
+                    .env_remove("WAYLAND_SOCKET")
+                    .env(
+                        "XDG_RUNTIME_DIR",
+                        env::var_os("XDG_RUNTIME_DIR").context("missing XDG_RUNTIME_DIR")?,
+                    )
+                    .env("RRWL_SOCKET", &self.socket)
+                    .env("WAYLAND_DISPLAY", display)
+                    .env("XDG_SESSION_TYPE", "wayland");
                 cfg["window"] = next.into();
-                Ok(false)
+                Ok(Some(command))
             }
             Some(1) => {
                 // Only a known ID may be reused, even if it is currently hidden.
                 self.read("info", 65536).context("rrwl already has another window")?;
-                Ok(true)
+                Ok(None)
             }
             _ => bail!("Cannot identify a unique rrwl window"),
         }

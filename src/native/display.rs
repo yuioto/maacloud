@@ -10,14 +10,29 @@ use rrwl::Rrwl;
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
+    process::Command,
     time::{Duration, Instant},
 };
 use x11::X11;
 
-pub(crate) fn game_present(cfg: &mut Value, backend: &str, pinned: bool) -> Result<bool> {
+pub(crate) fn prepare_game(
+    cfg: &mut Value,
+    backend: &str,
+    pinned: bool,
+    mut command: Command,
+) -> Result<Option<Command>> {
     match backend {
-        "rrwl" => Rrwl::new(cfg)?.present(cfg, pinned),
-        "x11" => x11::present(&cfg["x11"]),
+        "rrwl" => Rrwl::new(cfg)?.prepare(cfg, pinned, command),
+        "x11" => {
+            if x11::present(&cfg["x11"])? {
+                return Ok(None);
+            }
+            command
+                .env_remove("WAYLAND_DISPLAY")
+                .env_remove("WAYLAND_SOCKET")
+                .env("XDG_SESSION_TYPE", "x11");
+            Ok(Some(command))
+        }
         _ => bail!("unsupported game display"),
     }
 }
