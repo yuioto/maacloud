@@ -6,6 +6,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -41,6 +42,23 @@ def test(root):
             return json.load(opener.open(r, timeout=10))["data"]
 
         assert b"MaaCloud" in opener.open(url, timeout=5).read()
+        # Neither a relay page nor an unauthenticated local caller may sign.
+        for headers in (
+            {"Origin": url},
+            {"Origin": url, "Authorization": "Bearer wrong"},
+            {"Origin": "https://relay.invalid", "Authorization": "Bearer " + token},
+            {"Host": "other.invalid", "Origin": url, "Authorization": "Bearer " + token},
+        ):
+            invalid = urllib.request.Request(
+                url + "/node/local", b'{"action":"start","engine":"mock"}', headers=headers
+            )
+            try:
+                opener.open(invalid, timeout=5)
+            except urllib.error.HTTPError as e:
+                assert e.code == 400
+            else:
+                raise AssertionError("expected local authorization failure")
+        assert call(action="status")["runs"] == []
         call(action="start", engine="mock", seconds=0.1)
         time.sleep(0.6)
         assert call(action="status")["runs"][0]["state"] == "succeeded"
