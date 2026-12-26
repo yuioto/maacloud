@@ -3,6 +3,59 @@
 import threading
 
 
+class XcbFrames:
+    """Use a native GetImage reply to avoid quadratic copying of large frames."""
+
+    def __init__(self, display_name):
+        from cffi import FFI
+
+        ffi = self.ffi = FFI()
+        ffi.cdef("""
+            typedef struct { unsigned int sequence; } xcb_get_image_cookie_t;
+            void *xcb_connect(const char *, int *);
+            int xcb_connection_has_error(void *);
+            void xcb_disconnect(void *);
+            xcb_get_image_cookie_t xcb_get_image(void *, uint8_t, uint32_t, int16_t, int16_t,
+                                                 uint16_t, uint16_t, uint32_t);
+            void *xcb_get_image_reply(void *, xcb_get_image_cookie_t, void **);
+            int xcb_get_image_data_length(const void *);
+            uint8_t *xcb_get_image_data(const void *);
+            void free(void *);
+        """)
+        self.xcb = xcb = ffi.dlopen("libxcb.so.1")
+        self.free = ffi.dlopen(None).free
+        self.conn = xcb.xcb_connect(display_name.encode(), ffi.NULL)
+        if xcb.xcb_connection_has_error(self.conn):
+            self.close()
+            raise RuntimeError("XCB display unavailable")
+
+    def close(self):
+        self.xcb.xcb_disconnect(self.conn)
+
+    def read(self, window, w, h):
+        import numpy as np
+        from Xlib import X
+
+        xcb, ffi = self.xcb, self.ffi
+        cookie = xcb.xcb_get_image(self.conn, X.ZPixmap, window, 0, 0, w, h, 0xFFFFFFFF)
+        reply = xcb.xcb_get_image_reply(self.conn, cookie, ffi.NULL)
+        if not reply:
+            raise RuntimeError("cannot read X11 window")
+        try:
+            size = xcb.xcb_get_image_data_length(reply)
+            if size != w * h * 4:
+                raise ValueError("unexpected X11 pixel format")
+            data = ffi.buffer(xcb.xcb_get_image_data(reply), size)
+            pixels = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 4)
+            rgba = np.empty_like(pixels)
+            for i in range(3):
+                rgba[:, :, i] = pixels[:, :, 2 - i]
+            rgba[:, :, 3] = 255
+            return rgba
+        finally:
+            self.free(reply)
+
+
 class X11Window:
     def __init__(self, cfg):
         from Xlib import X, display, error
@@ -54,6 +107,7 @@ class X11Window:
             if g.depth not in (24, 32) or not (0 < g.width <= 4096 and 0 < g.height <= 4096):
                 raise ValueError("unsupported X11 window size or depth")
             self._check()
+            self.frames = XcbFrames(self.dpy.get_display_name())
         except BaseException:
             self.dpy.close()
             raise
@@ -88,19 +142,10 @@ class X11Window:
             raise RuntimeError("X11 target unavailable") from exc
 
     def capture(self):
-        import numpy as np
-        from Xlib import X, error
-
         with self.lock:
             self._check()
-            try:
-                frame = self.win.get_image(0, 0, self.width, self.height, X.ZPixmap, 0xFFFFFFFF)
-            except error.XError as exc:
-                raise RuntimeError("cannot read X11 window") from exc
-            pixels = np.frombuffer(frame.data, dtype=np.uint8).reshape(self.height, self.width, 4)
-            rgba = np.empty_like(pixels)
-            rgba[:, :, :3] = pixels[:, :, 2::-1]
-            rgba[:, :, 3] = 255
+            rgba = self.frames.read(self.window, self.width, self.height)
+            self._check()
             return rgba
 
     def _send(self, event, detail, mask):
@@ -180,6 +225,9 @@ class X11Window:
     def close(self):
         with self.lock:
             if self.dpy is not None:
-                self.release()
-                self.dpy.close()
-                self.dpy = None
+                try:
+                    self.release()
+                finally:
+                    self.frames.close()
+                    self.dpy.close()
+                    self.dpy = None

@@ -7,3 +7,4 @@ Pillow==13.0.0
 
 # Optional Linux X11 / XWayland window access.
 python-xlib==0.33; sys_platform == "linux"
+cffi==2.1.1; sys_platform == "linux"
