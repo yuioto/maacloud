@@ -227,9 +227,22 @@ fn browser() -> Result<()> {
     switch_nodes(&mut page)?;
     forms::classic(&mut page)?;
     forms::project(&mut page, &phone.join("commands"))?;
+    page.viewport(390, 844)?;
+    let review = page.eval(
+        r#"(() => {
+        const incident = {engine:'maa',kind:'failed',raised:120};
+        showIncidents({incidents:[
+          {...incident,phase:'scale_mismatch'},
+          {...incident,phase:'startup',actor:'responder',decision:'review_network'}
+        ]});
+        const message = $('incidents').innerText;
+        return message.includes('UI scale to 100%') && message.includes('Possible network error')
+          && document.body.scrollWidth <= innerWidth;
+    })()"#,
+    )?;
+    assert_eq!(review, true);
     page.eval("call({action:'start',engine:'mock',seconds:20,timeout:1})")?;
     page.wait("refresh().then(()=>!$('incidentBox').hidden && $('incidents').innerText.includes('Timed out'))")?;
-    page.viewport(390, 844)?;
     ensure!(page.eval("document.body.scrollWidth <= innerWidth")? == true);
     page.click("#incidents .row button:last-child")?;
     page.wait("$('incidentBox').hidden")?;

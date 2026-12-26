@@ -74,7 +74,14 @@ function showIncidents(data) {
   for (const role of data.delegates || []) access.push(role === 'assistant' ? 'User agent' : 'Responder');
   $('delegates').textContent = access.join(' / ') || 'Manual review';
   const kinds = {...states,missed:'Missed',interrupted:'Interrupted',start_failed:'Failed to start'};
-  const decisions = {review:'Flagged for review',pause:'Schedule paused',managed:'Schedule edited by owner'};
+  const decisions = {
+    review:'Flagged for review',pause:'Schedule paused',managed:'Schedule edited by owner',
+    review_network:'Possible network error · Check the device connection',
+    review_login:'Possible sign-in request · Sign in directly on the device',
+    review_update:'Possible update required · Check the installed client',
+    review_maintenance:'Possible maintenance · Check service availability',
+    review_dialog:'Possible blocking dialog · Inspect the screen before continuing'
+  };
   for (const item of open) {
     const checks = {verified:'Expected image matched',changed:'Screen changed · unverified',unchanged:'No visible change',unknown:'Result unknown'};
     let outcome = decisions[item.decision] || '';
