@@ -185,3 +185,96 @@ function renderCatalog() {
   select.onchange=choose;
   choose();
 }
+
+const screenVideo = $('video');
+let peer, channel, session, manual;
+function send(event) {
+  if (manual && channel?.readyState==='open') channel.send(JSON.stringify(event));
+}
+function mediaState(running, text) {
+  $('view').disabled = $('control').disabled = $('nodes').disabled = running;
+  $('disconnect').disabled = !running;
+  $('media').textContent = text;
+}
+async function closePeer() {
+  send({type:'release'});
+  const id = session, node = selected;
+  const old = peer;
+  peer = channel = session = manual = null;
+  old?.close();
+  screenVideo.srcObject = null;
+  screenVideo.hidden = true;
+  $('idle').hidden = false;
+  mediaState(false, 'Disconnected');
+  if (id) await call({action:'disconnect',id}, node);
+}
+async function connect(control) {
+  notice();
+  if (peer) return;
+  if (control && current) {
+    if (!confirm('Stop this task and take control? The task will stay stopped.')) return;
+    await call({action:'stop',id:current.id});
+  }
+  const pc = peer = new RTCPeerConnection({iceServers:[]});
+  const node = selected;
+  mediaState(true,'Exchanging encrypted signals…');
+  pc.addTransceiver('video',{direction:'recvonly'});
+  if (control) channel = pc.createDataChannel('input',{ordered:true});
+  pc.ontrack = e => {
+    if (pc!==peer) return;
+    screenVideo.srcObject = new MediaStream([e.track]);
+    screenVideo.hidden = false;
+    $('idle').hidden = true;
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc!==peer) return;
+    if (pc.connectionState==='connected') mediaState(true,manual?'Control · Direct':'Watching · Direct');
+    if (['failed','closed','disconnected'].includes(pc.connectionState))
+      closePeer().catch(e=>notice(e.message));
+  };
+  await pc.setLocalDescription(await pc.createOffer());
+  if (pc.iceGatheringState!=='complete') await new Promise(resolve => {
+    const timeout=setTimeout(resolve,5000);
+    pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timeout);resolve();}};
+  });
+  if (pc!==peer) return;
+  const answer = await call({action:'offer',control,sdp:pc.localDescription.sdp},node);
+  if (pc!==peer) return call({action:'disconnect',id:answer.id},node);
+  manual = answer.control;
+  session = answer.id;
+  await pc.setRemoteDescription({type:'answer',sdp:answer.sdp});
+}
+for (const id of ['control','view']) $(id).onclick = () => connect(id==='control').catch(async e=>{
+  notice(e.message);
+  await closePeer().catch(()=>{});
+});
+$('disconnect').onclick = () => closePeer().catch(e=>notice(e.message));
+function pointer(e,type) {
+  if (!manual || !screenVideo.videoWidth) return;
+  const box=screenVideo.getBoundingClientRect();
+  const scale=Math.min(box.width/screenVideo.videoWidth,box.height/screenVideo.videoHeight);
+  const w=scale*screenVideo.videoWidth,h=scale*screenVideo.videoHeight;
+  const clamp=v=>Math.max(0,Math.min(1,v));
+  send({type,x:clamp((e.clientX-box.left-(box.width-w)/2)/w),
+             y:clamp((e.clientY-box.top-(box.height-h)/2)/h)});
+}
+screenVideo.onpointerdown=e=>{
+  screenVideo.focus();
+  screenVideo.setPointerCapture(e.pointerId);
+  pointer(e,'down');
+};
+screenVideo.onpointermove=e=>{if(channel?.bufferedAmount<16384)pointer(e,'move');};
+screenVideo.onpointerup=e=>pointer(e,'up');
+screenVideo.onpointercancel=screenVideo.onblur=()=>send({type:'release'});
+const keys={Escape:1,Backspace:14,Tab:15,Enter:28,ControlLeft:29,ShiftLeft:42,
+  ShiftRight:54,AltLeft:56,Space:57,ArrowUp:103,ArrowLeft:105,ArrowRight:106,ArrowDown:108};
+for (const [row,base] of [['QWERTYUIOP',16],['ASDFGHJKL',30],['ZXCVBNM',44]])
+  Array.from(row,(c,i)=>{keys['Key'+c]=base+i;});
+Array.from('1234567890',(c,i)=>{keys['Digit'+c]=i+2;});
+screenVideo.onkeydown=screenVideo.onkeyup=e=>{
+  if (manual && keys[e.code]) {
+    e.preventDefault();
+    if (!e.repeat) send({type:'key',code:keys[e.code],down:e.type==='keydown'});
+  }
+};
+window.addEventListener('pagehide',()=>{send({type:'release'});peer?.close();});
