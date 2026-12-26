@@ -99,6 +99,27 @@ def drain(connection):
 
 
 class DirectedWindow(unittest.TestCase):
+    def test_window_extending_beyond_output(self):
+        with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
+            from workers.x11 import X11Window
+
+            target = window(connection, -40, "Overhang", 0x648512)
+            connection.sync()
+            with closing(X11Window({"x11": {"title": "Overhang"}})) as view:
+                self.assertEqual(view.capture().shape, (240, 320, 4))
+                target.clear_area()
+                gc = target.create_gc(foreground=0xE7A250)
+                target.fill_rectangle(gc, 0, 0, 24, 24)
+                connection.sync()
+                frame = view.capture()
+                self.assertEqual(frame[8, 8].tolist(), [231, 162, 80, 255])
+                self.assertEqual(frame[80, 80].tolist(), [100, 133, 18, 255])
+                target.unmap()
+                target.map()
+                connection.sync()
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    view.capture()
+
     def test_pinned_window_and_geometry(self):
         with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
             from workers.x11 import X11Window
