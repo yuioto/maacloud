@@ -51,3 +51,50 @@ fn reject_takeover_of_a_view_only_window_before_stopping_a_job() -> anyhow::Resu
     assert_eq!(node.execute(&json!({"action":"status"}))?["busy"], true);
     Ok(())
 }
+
+#[test]
+fn game_profile_requires_a_stable_local_display_and_input() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path();
+    let marker = root.join("private-argument");
+    std::fs::write(
+        root.join("game.json"),
+        json!({"program":"/usr/bin/touch","args":[marker],"env":{"PRIVATE":"private-value"}})
+            .to_string(),
+    )?;
+    for mut cfg in [
+        json!({}),
+        json!({"maa":"installed","maa_backend":"adb"}),
+        json!({"maa":"installed","maa_backend":"rrwl"}),
+        json!({"maa":"installed","maa_backend":"rrwl","socket":"private","window":0}),
+        json!({"maa":"installed","maa_backend":"rrwl","socket":"private","wait_ready_seconds":0}),
+        json!({"maa":"installed","maa_backend":"x11","x11":{"title":"Game"}}),
+        json!({"maa":"installed","maa_backend":"x11","x11":{"title":"Game","input":true,"pid":42}}),
+        json!({"maa":"installed","maa_backend":"rrwl","socket":"private","project":"installed","backend":"adb"}),
+    ] {
+        cfg["game_profile"] = "game.json".into();
+        assert!(Runner::load(root, cfg).is_err());
+    }
+    let mut node = Runner::load(
+        root,
+        json!({"maa":".","maa_backend":"rrwl","socket":"unavailable",
+        "game_profile":"game.json","maa_tasks":["StartUp"]}),
+    )?;
+    assert_eq!(node.cfg["wait_ready_seconds"], 60);
+    let info = node.execute(&json!({"action":"status"}))?;
+    assert_eq!(info["game_launch"], true);
+    assert!(!info.to_string().contains("private"));
+    assert!(!info.to_string().contains("game.json"));
+    let job = json!({"action":"start","engine":"maa","tasks":[{"type":"StartUp"}]});
+    node.execute(&json!({"action":"template_save","job":job,"name":"Daily"}))?;
+    node.execute(&json!({"action":"schedule","first":now()?+120,"job":job}))?;
+    assert!(node.execute(&job).is_err());
+    std::fs::write(root.join("libMaaCore.so"), "fixture")?;
+    assert!(node.execute(&job).is_err());
+    assert!(
+        node.execute(&json!({"action":"launch","program":"/usr/bin/touch"}))
+            .is_err()
+    );
+    assert!(!marker.exists());
+    Ok(())
+}
