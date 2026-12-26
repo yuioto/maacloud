@@ -10,6 +10,7 @@ const HELP: &str = "maacloud standalone [ROOT [UI_PORT]]
 maacloud launch GAME_PROFILE.json
 maacloud provision ROOT NODE
 maacloud grant ROOT NODE assistant|responder
+maacloud mcp URL ASSISTANT_PROFILE
 maacloud serve RELAY_DIR [BIND]
 maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
@@ -74,6 +75,7 @@ fn main() -> Result<()> {
         ["ui", url, root] => maacloud::ui::start(url, Path::new(root), 8787)?,
         ["ui", url, root, port] => maacloud::ui::start(url, Path::new(root), port.parse()?)?,
         ["agent", url, path] => agent::run(url, Path::new(path))?,
+        ["mcp", url, path] => maacloud::mcp::run(url, Path::new(path))?,
         ["call", url, path, raw] => {
             let req = if *raw == "-" {
                 serde_json::from_reader(std::io::stdin())?
