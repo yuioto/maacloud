@@ -60,7 +60,9 @@ def isolated_display():
                 if server.poll() is not None or time.monotonic() >= until:
                     raise RuntimeError("rrwl did not start")
                 time.sleep(0.05)
-            args = ["Xwayland", "-shm", "-geometry", "1280x720", "-displayfd", "1"]
+            args = ["Xwayland", "-geometry", "1280x720", "-displayfd", "1"]
+            if "RRWL_RENDER_NODE" not in os.environ:
+                args.append("-shm")
             with running(*args, "-nolisten", "tcp", "-auth", auth, stdout=sp.PIPE) as xwayland:
                 if not select.select([xwayland.stdout], [], [], 8)[0]:
                     raise TimeoutError("Xwayland startup")
@@ -69,6 +71,11 @@ def isolated_display():
                     raise RuntimeError("Xwayland did not report a display")
                 os.environ["DISPLAY"] = ":" + number.decode()
                 with closing(display.Display()) as connection:
+                    if (
+                        "RRWL_RENDER_NODE" in os.environ
+                        and "DRI3" not in connection.list_extensions()
+                    ):
+                        raise RuntimeError("GPU test requires Xwayland DRI3")
                     yield connection
 
 
