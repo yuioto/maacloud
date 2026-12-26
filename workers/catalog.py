@@ -1,20 +1,38 @@
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
-    from workers.pi import active, jsonc, manifest, named
+    from workers.pi import active, jsonc, manifest, named, password_option, task_plan
 
 import sys
 
-cfg = json.load(sys.stdin)
+request = json.load(sys.stdin)
+cfg = request["local"]
 root = Path(cfg["project"])
 pi = manifest(root)
-lang = pi.get("languages", {}).get(cfg.get("language", "zh_cn"))
-labels = jsonc(root / lang) if lang else {}
 ctrl = cfg["controller"]
 res = cfg.get("resource", pi["resource"][0]["name"])
+needs_adb = cfg.get("backend") != "rrwl" and named(pi["controller"], ctrl)["type"] == "Adb"
+
+# Validate persisted and immediate jobs against the installed manifest. This
+# path must not load native libraries, launch agents or contact a device.
+if request.get("job") is not None:
+    try:
+        with redirect_stdout(sys.stderr):
+            task_plan(pi, ctrl, res, request["job"])
+    except PermissionError:
+        print(json.dumps({"error": "PI password fields are not supported. Sign in locally first"}))
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        print(json.dumps({"error": "Check that the PI task, options, resource and controller match"}))
+    else:
+        print(json.dumps({"adb": needs_adb}))
+    sys.exit()
+
+lang = pi.get("languages", {}).get(cfg.get("language", "zh_cn"))
+labels = jsonc(root / lang) if lang else {}
 
 
 def subset(item):
@@ -23,6 +41,8 @@ def subset(item):
     key = item.get("label", "")
     label = labels.get(key[1:]) if key.startswith("$") else key
     out["label"] = label or item.get("name", "")
+    if password_option(item):
+        return {"label": out["label"], "locked": True}
     for child in ("cases", "inputs", "hotkeys"):
         if child in item:
             out[child] = [subset(x) for x in item[child]]
@@ -38,6 +58,7 @@ print(
         {
             "name": pi["name"],
             "controller": ctrl,
+            "adb": needs_adb,
             "tasks": [subset(t) for t in pi["task"] if available(t)],
             "presets": [
                 subset(p)

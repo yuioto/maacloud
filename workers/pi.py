@@ -62,6 +62,10 @@ def active(item, controller, resource):
     )
 
 
+def password_option(spec):
+    return any(field.get("password") is True for field in spec.get("inputs", []))
+
+
 def checkbox_values(spec, choices):
     """PI merges checked options in declaration order, independent of click order."""
     if not isinstance(choices, list) or not all(isinstance(v, str) for v in choices):
@@ -179,6 +183,8 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
         opt = pi["option"][key]
         if not active(opt, controller, resource):
             return
+        if password_option(opt):
+            raise PermissionError("PI password inputs are not supported")
         used.add(key)
         kind = opt.get("type", "select")
         value = values.get(key, opt.get("default_case"))
@@ -232,6 +238,11 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
 
 
 def task_plan(pi, controller, resource, job):
+    protected = {key for key, opt in pi.get("option", {}).items() if password_option(opt)}
+    supplied = [job.get("global", {}), *job.get("pretask", {}).values()]
+    supplied.extend(item.get("option", {}) for item in job.get("tasks", []))
+    if any(protected.intersection(values) for values in supplied):
+        raise PermissionError("PI password inputs are not supported")
     selected = named(pi["preset"], job["preset"]) if "preset" in job else {}
     if not active(selected, controller, resource):
         raise ValueError("preset not supported by this controller")

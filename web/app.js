@@ -185,7 +185,7 @@ async function changeEngine() {
     if (version !== formVersion) return;
     project = catalog;
     renderCatalog();
-    if (['ADB','CloudADB'].includes(project.controller) && !capabilities?.adb) notice('Project loaded. Set the ADB serial in local.json on the node before running game tasks.');
+    if (project.adb && !capabilities?.adb) notice('Project loaded. Set the ADB serial in local.json on the node before running game tasks.');
   }
 }
 function job() {
@@ -359,6 +359,10 @@ function renderCatalog() {
         if (!opt || seen.has(name)) return;
         seen.add(name);
         const label = opt.label || name;
+        if (opt.locked) {
+          fields.append(element('p',label+' has a password field. Sign in locally to use this project.'));
+          return;
+        }
         const show = () => params({tasks:[{name:t.name,option:active}]});
         if (opt.inputs || opt.hotkeys) {
           const group = values[name] ||= Object.create(null);

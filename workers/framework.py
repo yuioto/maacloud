@@ -5,7 +5,15 @@ from typing import TYPE_CHECKING
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
     from workers.display import Display, rrwl_controller, wait_ready
-    from workers.pi import active, checkbox_values, manifest, named, rrwl_keymap, task_plan
+    from workers.pi import (
+        active,
+        checkbox_values,
+        manifest,
+        named,
+        password_option,
+        rrwl_keymap,
+        task_plan,
+    )
 
 import json
 import subprocess
@@ -44,6 +52,8 @@ def prepare(root, pi, cfg, controller, resource, selections):
             spec = pi["option"][key]
             if key in values or not active(spec, controller, resource):
                 return
+            if password_option(spec):
+                raise PermissionError("PI password inputs are not supported")
             kind = spec.get("type", "select")
             if kind in ("input", "hotkey"):
                 value = {

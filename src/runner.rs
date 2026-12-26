@@ -265,7 +265,7 @@ impl Runner {
         self.running = None;
         Ok(())
     }
-    fn catalog(&self) -> Result<Value> {
+    fn catalog(&self, job: Option<&Value>) -> Result<Value> {
         ensure!(self.cfg["project"].is_string(), "No local PI project configured");
         let mut cmd = Command::new(
             self.cfg["worker_python"]
@@ -291,13 +291,17 @@ impl Runner {
         p.stdin
             .take()
             .unwrap()
-            .write_all(&serde_json::to_vec(&self.cfg)?)?;
+            .write_all(&serde_json::to_vec(&json!({"local":self.cfg,"job":job}))?)?;
         let out = p.wait_with_output()?;
         ensure!(
             out.status.success() && out.stdout.len() < 900_000,
             "PI catalog unavailable"
         );
-        Ok(serde_json::from_slice(&out.stdout)?)
+        let response: Value = serde_json::from_slice(&out.stdout)?;
+        if let Some(error) = response["error"].as_str() {
+            anyhow::bail!("{error}");
+        }
+        Ok(response)
     }
     pub(crate) fn validate_job(&self, req: &Value, check_device: bool) -> Result<Option<Duration>> {
         ensure!(req["action"] == "start", "expected start");
@@ -345,16 +349,6 @@ impl Runner {
             _ => anyhow::bail!("unknown engine"),
         }
         if !inspect {
-            if check_device
-                && (target == "maa"
-                    || (self.cfg["backend"] != "rrwl"
-                        && matches!(self.cfg["controller"].as_str(), Some("ADB" | "CloudADB"))))
-            {
-                ensure!(
-                    self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
-                    "Set the ADB serial in local.json on the node first"
-                );
-            }
             if let Some(preset) = req.get("preset") {
                 ensure!(
                     target == "maafw"
@@ -388,6 +382,13 @@ impl Runner {
                     }
                 }
             }
+            let needs_adb = target == "maa" || self.catalog(Some(req))?["adb"] == true;
+            if check_device && needs_adb {
+                ensure!(
+                    self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty()),
+                    "Set the ADB serial in local.json on the node first"
+                );
+            }
         }
         Ok(timeout)
     }
@@ -399,7 +400,7 @@ impl Runner {
             "templates" | "template_save" | "template_get" | "template_delete" => {
                 self.template(req)
             }
-            "catalog" => self.catalog(),
+            "catalog" => self.catalog(None),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
