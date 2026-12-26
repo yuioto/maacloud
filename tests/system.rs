@@ -18,6 +18,8 @@ mod engines;
 mod hosted;
 #[path = "system/installed.rs"]
 mod installed;
+#[path = "system/mcp.rs"]
+mod mcp;
 #[path = "system/network.rs"]
 mod network;
 #[path = "system/orphan.rs"]
