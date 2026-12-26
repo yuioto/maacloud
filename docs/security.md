@@ -18,7 +18,7 @@
   in the database. A restored or deleted database loses replay history.
 * The format is experimental and has not been independently reviewed.
   Static recipient keys do not provide forward secrecy. Packet sizes, ticket
-  IDs and times remain visible. This is an experimental packet format.
+  IDs and times remain visible.
 * The relay can delay, suppress, replay or inspect timing and length metadata.
   A bearer credential controls routing only. The agent verifies the pinned
   ML-DSA signature and decrypts the message before using local policy.
