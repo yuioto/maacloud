@@ -14,29 +14,40 @@ maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
 maacloud call URL CLIENT_PROFILE JSON
 maacloud seen URL CLIENT_PROFILE";
+const LAUNCH_HELP: &str = r#"maacloud launch GAME_PROFILE.json
+
+Run a locally installed program in the foreground. Use only trusted launch profiles.
+program must be an absolute path. args, cwd and env are optional. Shell expressions are not expanded.
+{"program":"/opt/games/demo","args":["--windowed"],"cwd":"/opt/games"}
+
+For on-demand launch, run maacloud setup ROOT NODE --game GAME_PROFILE.json."#;
 
 fn launch(profile: &Path) -> Result<i32> {
     use game_launcher::{Profile, Session};
+    use std::os::unix::process::ExitStatusExt;
     use std::{
         sync::{
             Arc,
-            atomic::{AtomicBool, Ordering},
+            atomic::{AtomicUsize, Ordering},
         },
         time::Duration,
     };
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicUsize::new(0));
     for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        signal_hook::flag::register(signal, stop.clone())?;
+        signal_hook::flag::register_usize(signal, stop.clone(), signal as usize)?;
     }
     let mut session = Session::default();
     session.start(&mut Profile::read(profile)?.command()?)?;
     loop {
         if let Some(status) = session.try_wait()? {
-            return Ok(status.code().unwrap_or(1));
+            return Ok(status
+                .code()
+                .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)));
         }
-        if stop.load(Ordering::Acquire) {
+        let signal = stop.load(Ordering::Acquire);
+        if signal != 0 {
             session.stop()?;
-            return Ok(130);
+            return Ok(128 + signal as i32);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -47,6 +58,7 @@ fn main() -> Result<()> {
     let a = args.iter().map(String::as_str).collect::<Vec<_>>();
     match a.as_slice() {
         ["__worker", parent] => maacloud::native::worker(parent.parse()?)?,
+        ["launch"] | ["launch", "--help" | "-h"] => println!("{LAUNCH_HELP}"),
         ["launch", profile] => std::process::exit(launch(Path::new(profile))?),
         [] | ["help" | "--help" | "-h"] => println!("{HELP}\n{}", setup::USAGE),
         ["setup"] | ["setup", "--help" | "-h"] => println!("{}", setup::USAGE),

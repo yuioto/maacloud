@@ -212,3 +212,39 @@ fn local_launch_is_explicit_and_preview_does_not_run_or_copy_arguments() -> anyh
     assert!(!run(&["--rrwl", "play.sock"]).status.success());
     Ok(())
 }
+
+#[test]
+fn foreground_command_reports_termination_and_reaps_the_owned_process() -> anyhow::Result<()> {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::time::{Duration, Instant};
+    let tmp = tempdir()?;
+    let launch = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_maacloud"));
+        cmd.current_dir(tmp.path()).env_clear().arg("launch");
+        cmd
+    };
+    let help = launch().arg("--help").output()?;
+    assert!(help.status.success() && String::from_utf8(help.stdout)?.contains("program"));
+    fs::write(
+        tmp.path().join("game.json"),
+        json!({"program":"/usr/bin/sleep","args":["8"]}).to_string(),
+    )?;
+    let mut owner = launch().arg("game.json").spawn()?;
+    let pid = owner.id();
+    let until = Instant::now() + Duration::from_secs(4);
+    let child = loop {
+        let ids = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))?;
+        if let Some(id) = ids.split_whitespace().next() {
+            break id.parse::<u32>()?;
+        }
+        anyhow::ensure!(
+            Instant::now() < until && owner.try_wait()?.is_none(),
+            "foreground process not started"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    kill_process(Pid::from_raw(pid as i32).unwrap(), Signal::TERM)?;
+    assert_eq!(owner.wait()?.code(), Some(143));
+    assert!(!Path::new(&format!("/proc/{child}")).exists());
+    Ok(())
+}
