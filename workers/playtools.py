@@ -35,6 +35,7 @@ class PlayTools:
         self.closing = threading.Event()
         self.peer = self.error = None
         self.pressed = False
+        self.move_after = 0.0
 
     def __enter__(self):
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -142,6 +143,12 @@ class PlayTools:
             raise ValueError("invalid touch sequence")
         if x >= self.width or y >= self.height:
             raise ValueError("touch outside window")
+        if phase == 0 and self.move_after:
+            # Keep the release over the old target until the game has seen
+            # it, especially when MaaCore sends several selections at once.
+            remaining = self.move_after - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
         if self.display.motion(x, y) is False:
             raise RuntimeError("window motion failed")
         if phase != 1:
@@ -158,3 +165,5 @@ class PlayTools:
                 raise RuntimeError("window button failed")
             if self.pressed:
                 self.release_after = time.monotonic() + 0.075
+            else:
+                self.move_after = time.monotonic() + 0.070

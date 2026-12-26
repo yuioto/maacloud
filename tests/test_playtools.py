@@ -54,7 +54,7 @@ class DesktopTiming(unittest.TestCase):
         device = Mock()
         bridge = PlayTools(device)
         bridge.width, bridge.height = 1280, 720
-        clock.monotonic.side_effect = [0, 0.015, 1, 1.4]
+        clock.monotonic.side_effect = [0, 0.015, 0.075, 0.080, 1, 1.4, 1.4]
         bridge._touch(0, 200, 200)
         bridge._touch(3, 200, 200)
         pauses = [args[0][0] for args in clock.sleep.call_args_list]
@@ -62,6 +62,7 @@ class DesktopTiming(unittest.TestCase):
         self.assertGreater(pauses[0], 0)
         self.assertAlmostEqual(pauses[1], 0.06)
         bridge._touch(0, 400, 200)
+        self.assertAlmostEqual(clock.sleep.call_args_list[2].args[0], 0.065)
         clock.sleep.reset_mock()
         bridge._touch(1, 310, 200)
         bridge._touch(3, 200, 200)
