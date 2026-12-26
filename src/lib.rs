@@ -220,6 +220,7 @@ pub mod identity;
 pub mod mcp;
 mod media;
 pub mod queue;
+pub mod responder;
 pub mod runner;
 mod schedule;
 mod templates;

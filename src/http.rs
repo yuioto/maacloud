@@ -106,28 +106,38 @@ pub struct Link {
     base: String,
     http: ureq::Agent,
 }
+pub(crate) fn endpoint(url: &str, seconds: u64) -> Result<ureq::Agent> {
+    let uri: ureq::http::Uri = url.parse()?;
+    ensure!(
+        uri.authority().is_some_and(|s| !s.as_str().contains('@'))
+            && uri.query().is_none()
+            && !url.contains('#'),
+        "endpoint must not include credentials, query or fragment"
+    );
+    ensure!(
+        uri.scheme_str() == Some("https")
+            || (uri.scheme_str() == Some("http")
+                && matches!(uri.host(), Some("127.0.0.1" | "[::1]" | "localhost"))),
+        "use HTTPS for remote connections"
+    );
+    Ok(ureq::Agent::config_builder()
+        .max_redirects(0)
+        .proxy(None)
+        .timeout_global(Some(Duration::from_secs(seconds)))
+        .build()
+        .into())
+}
+
 impl Link {
     pub fn new(url: &str, path: &Path, role: &str) -> Result<Self> {
         let url = url.trim_end_matches('/');
-        let uri: ureq::http::Uri = url.parse()?;
-        ensure!(
-            uri.scheme_str() == Some("https")
-                || (uri.scheme_str() == Some("http")
-                    && matches!(uri.host(), Some("127.0.0.1" | "[::1]" | "localhost"))),
-            "use HTTPS for remote connections"
-        );
+        let http = endpoint(url, 6)?;
         let keys = Identity::load(path, role)?;
         let mut base = format!("{url}/v1/{}", keys.node);
         if DELEGATES.contains(&role) {
             base.push('/');
             base.push_str(role);
         }
-        let http = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(6)))
-            .build()
-            .into();
         Ok(Self { keys, base, http })
     }
     pub fn post(&self, op: &str, body: &[u8]) -> Result<Vec<u8>> {

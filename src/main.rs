@@ -11,6 +11,7 @@ maacloud launch GAME_PROFILE.json
 maacloud provision ROOT NODE
 maacloud grant ROOT NODE assistant|responder
 maacloud mcp URL ASSISTANT_PROFILE
+maacloud respond URL RESPONDER_PROFILE [MODEL.json] [--once]
 maacloud serve RELAY_DIR [BIND]
 maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
@@ -76,6 +77,15 @@ fn main() -> Result<()> {
         ["ui", url, root, port] => maacloud::ui::start(url, Path::new(root), port.parse()?)?,
         ["agent", url, path] => agent::run(url, Path::new(path))?,
         ["mcp", url, path] => maacloud::mcp::run(url, Path::new(path))?,
+        ["respond", url, path, rest @ ..] => {
+            let once = rest.last() == Some(&"--once");
+            let config = match rest.strip_suffix(&["--once"]).unwrap_or(rest) {
+                [] => None,
+                [file] => Some(Path::new(file)),
+                _ => bail!("{HELP}"),
+            };
+            maacloud::responder::run(url, Path::new(path), config, once)?
+        }
         ["call", url, path, raw] => {
             let req = if *raw == "-" {
                 serde_json::from_reader(std::io::stdin())?
