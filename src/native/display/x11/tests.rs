@@ -2,70 +2,20 @@
 use super::super::Display;
 use super::*;
 use serde_json::json;
-use std::env;
 use x11rb::wrapper::ConnectionExt as _;
 
+#[path = "../../../../tests/support/xwayland.rs"]
+mod xwayland;
+use xwayland::{drain, set_title, window};
+
 #[test]
-#[ignore = "requires the isolated rrwl + Xwayland fixture in tests/x11.py"]
+#[ignore = "requires rrwl and Xwayland"]
 fn pinned_x11_windows() -> Result<()> {
-    ensure!(
-        env::var("MAACLOUD_TEST_X11").as_deref() == Ok("1")
-            && env::var("DISPLAY").ok().is_some_and(|d| {
-                d.strip_prefix(':')
-                    .is_some_and(|n| n.parse::<u16>().is_ok())
-            })
-            && env::var("WAYLAND_DISPLAY").as_deref() == Ok("wayland-rrwl-x11"),
-        "use the isolated Xwayland fixture"
-    );
-    let (conn, screen) = x11rb::connect(None)?;
-    let root = conn.setup().roots[screen].root;
-    overhanging_window(&conn, root)?;
-    pinned_geometry(&conn, root)?;
-    directed_input(&conn, root)
-}
-
-fn set_title(c: &RustConnection, id: Window, title: &str) -> Result<()> {
-    c.change_property8(
-        PropMode::REPLACE,
-        id,
-        AtomEnum::WM_NAME,
-        AtomEnum::STRING,
-        title.as_bytes(),
-    )?
-    .check()?;
-    Ok(())
-}
-
-fn window(c: &RustConnection, root: Window, x: i16, title: &str, color: u32) -> Result<Window> {
-    let id = c.generate_id()?;
-    let mask = EventMask::BUTTON_PRESS
-        | EventMask::BUTTON_RELEASE
-        | EventMask::POINTER_MOTION
-        | EventMask::KEY_PRESS
-        | EventMask::KEY_RELEASE;
-    c.create_window(
-        x11rb::COPY_DEPTH_FROM_PARENT,
-        id,
-        root,
-        x,
-        80,
-        320,
-        240,
-        0,
-        WindowClass::INPUT_OUTPUT,
-        x11rb::COPY_FROM_PARENT,
-        &CreateWindowAux::new()
-            .background_pixel(color)
-            .event_mask(mask),
-    )?
-    .check()?;
-    set_title(c, id, title)?;
-    c.map_window(id)?.check()?;
-    assert_eq!(
-        c.get_window_attributes(id)?.reply()?.map_state,
-        MapState::VIEWABLE
-    );
-    Ok(id)
+    xwayland::isolated(|conn, root| {
+        overhanging_window(conn, root)?;
+        pinned_geometry(conn, root)?;
+        directed_input(conn, root)
+    })
 }
 
 fn open(spec: &Value) -> Result<Display> {
@@ -167,23 +117,9 @@ fn pinned_geometry(c: &RustConnection, root: Window) -> Result<()> {
 }
 
 fn events(c: &RustConnection, target: Window) -> Result<Vec<(u8, u8)>> {
-    c.sync()?;
-    let mut received = Vec::new();
-    while let Some(event) = c.poll_for_event()? {
-        let (id, x, y, detail) = match &event {
-            Event::MappingNotify(_) => continue,
-            Event::MotionNotify(e) => (e.event, e.event_x, e.event_y, 0),
-            Event::ButtonPress(e) | Event::ButtonRelease(e) => {
-                (e.event, e.event_x, e.event_y, e.detail)
-            }
-            Event::KeyPress(e) | Event::KeyRelease(e) => (e.event, e.event_x, e.event_y, e.detail),
-            _ => bail!("unexpected fixture event"),
-        };
-        assert!(event.sent_event());
-        assert_eq!((id, x, y), (target, 20, 30));
-        received.push((event.response_type(), detail));
-    }
-    Ok(received)
+    let received = drain(c, target)?;
+    assert!(received.iter().all(|e| (e.x, e.y) == (20, 30)));
+    Ok(received.into_iter().map(|e| (e.kind, e.detail)).collect())
 }
 
 fn directed_input(c: &RustConnection, root: Window) -> Result<()> {
