@@ -1,6 +1,6 @@
 //! Signing stays on the user's loopback interface, independent of the relay host.
 use crate::{
-    http::{Link, auth, body, listen},
+    http::{Link, auth, body, run_server},
     identity::{digest, encode, now, random, valid},
 };
 use anyhow::{Result, ensure};
@@ -16,8 +16,9 @@ pub fn start(url: &str, dir: &Path, port: u16) -> Result<()> {
     ensure!(port != 0, "specify a port");
     let expected = digest(&token);
     let origin = format!("http://{addr}");
+    let server = tiny_http::Server::http(&addr).map_err(|e| anyhow::anyhow!("{e}"))?;
     eprintln!("Open {origin}/#{token}");
-    listen(&addr.clone(), move |r| {
+    run_server(server, move |r| {
         ensure!(
             r.headers()
                 .iter()

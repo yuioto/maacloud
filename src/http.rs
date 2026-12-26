@@ -15,14 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tiny_http::{Header, Method, Request, Response, Server};
-pub fn listen(
-    addr: &str,
-    handler: impl Fn(&mut Request) -> Result<(&'static str, Vec<u8>)> + Send + Sync + 'static,
-) -> Result<()> {
-    let server = Server::http(addr).map_err(|e| anyhow!("{e}"))?;
-    run_server(server, handler)
-}
-fn run_server(
+pub(crate) fn run_server(
     server: Server,
     handler: impl Fn(&mut Request) -> Result<(&'static str, Vec<u8>)> + Send + Sync + 'static,
 ) -> Result<()> {
