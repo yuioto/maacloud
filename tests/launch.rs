@@ -1,4 +1,6 @@
-//! End-to-end opt-in launch on a new rrwl display. No game or interpreter.
+//! End-to-end opt-in launch on a new rrwl display. No game or Python runtime.
+#[path = "launch/cloudweb.rs"]
+mod cloudweb;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -68,17 +70,24 @@ fn two_engines_share_one_private_xwayland() -> Result<()> {
     exercise(Mode::Xwayland)
 }
 
+#[test]
+#[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires Chrome"]
+fn cloudweb_clicks_a_private_browser_through_the_local_pi_controller() -> Result<()> {
+    exercise(Mode::Browser)
+}
+
 #[derive(PartialEq)]
 enum Mode {
     Wrapped,
     Direct,
     Xwayland,
+    Browser,
 }
 
 fn exercise(mode: Mode) -> Result<()> {
     let rrwl = fs::canonicalize(env::var("RRWL_BIN")?)?;
     let framework = fs::canonicalize(env::var("MAAFW_BINARY_PATH")?)?;
-    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
+    let mut project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     let path = root.join("tools");
@@ -132,6 +141,8 @@ fn exercise(mode: Mode) -> Result<()> {
             .as_array_mut()
             .unwrap()
             .insert(1, json!("--xwayland"));
+    } else if mode == Mode::Browser {
+        (project, profile) = cloudweb::fixture(root)?;
     }
     fs::write(root.join("game.json"), profile.to_string())?;
     ensure!(
@@ -217,6 +228,17 @@ fn exercise(mode: Mode) -> Result<()> {
     run(job.clone())?;
     let display = info()?;
     ensure!(display["next_window_id"] == 2 && display["window_count"] == 1);
+    if mode == Mode::Browser {
+        until(|| {
+            let data = command(&rrwl).args(["read", "/windows/1/info"]).output()?;
+            let window: Value = serde_json::from_slice(&data.stdout)?;
+            Ok(window["title"]
+                .as_str()
+                .is_some_and(|s| s.contains("Received-2")))
+        })?;
+        agent.shutdown()?;
+        return until(|| Ok(info()?["window_count"] == 0));
+    }
     ensure!(
         command(&rrwl)
             .args(["write", "/windows/1/ctl", "close"])
