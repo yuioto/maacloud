@@ -114,7 +114,7 @@ fn model_handoff(local: bool) -> Result<()> {
     fs::write(
         &model,
         json!({"endpoint":format!("http://{}/v1/chat/completions",server.server_addr()),
-        "model":"fixture","vision":true})
+        "model":"fixture","vision":true,"structured":local})
         .to_string(),
     )?;
     let mut cfg = configure(&node.local, &[role])?;
@@ -166,8 +166,23 @@ fn model_handoff(local: bool) -> Result<()> {
             .starts_with("data:image/png;base64,iVBOR")
     );
     assert!(!body.to_string().contains("private-seat"));
+    let reply = if local {
+        let format = &body["response_format"];
+        assert_eq!(format["type"], "json_schema");
+        let spec = &format["json_schema"];
+        assert_eq!(spec["strict"], true);
+        assert_eq!(spec["schema"]["additionalProperties"], false);
+        assert_eq!(
+            spec["schema"]["properties"]["decision"]["enum"],
+            description["choices"]
+        );
+        json!({"decision":"tap_dismiss"}).to_string()
+    } else {
+        assert!(body.get("response_format").is_none());
+        "tap_dismiss".to_owned()
+    };
     req.respond(Response::from_string(
-        json!({"choices":[{"message":{"content":"tap_dismiss"}}]}).to_string(),
+        json!({"choices":[{"finish_reason":"stop","message":{"content":reply}}]}).to_string(),
     ))?;
     if let Some(process) = &mut service {
         assert!(process.wait(10)?.success());

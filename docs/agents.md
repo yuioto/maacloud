@@ -94,12 +94,14 @@ For model assistance, supply the full URL of a compatible [chat completions endp
   "endpoint": "http://127.0.0.1:11434/v1/chat/completions",
   "model": "your-installed-model",
   "vision": false,
+  "structured": false,
   "use_token": false
 }
 ```
 
 * For managed response, append the model file path to the service command before `--once`. Use HTTPS off host. To send a bearer credential, set `use_token` to true and provide `MAACLOUD_MODEL_TOKEN` to that process.
 * For offline response, set `"local_model":"model.json"` in the node's local settings and place the file beside them. Only a loopback IP is accepted. Choose a locally installed model that runs without cloud forwarding. The node uses local inference during relay downtime. This takes precedence over advertising incidents to the managed service.
+* Set `"structured":true` on servers that support [schema-constrained chat completions](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). The request restricts the `decision` field to the offered choices. Other servers can use the default single-word response. An unsupported format, extra fields, truncated output or a refusal cannot authorize a tap. A valid format does not guarantee a correct choice.
 * For a one-time readiness check, set `incident_probe` to `adb` or `rrwl` on a matching node. A failed check cannot start another check. A response cannot replay a failed task. Pausing requires the same failing schedule occurrence and expires after five minutes.
 
 The model receives a short classification and the node's current choices. Only a request with multiple choices needs inference. Invalid replies, unavailable endpoints and timeouts fall back to the local rule. A valid response must still pass the node's current checks. Review the resulting state in the console.
