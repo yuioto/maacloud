@@ -98,9 +98,21 @@ def test(root):
             page.click('#runs button:text("Log")')
             wait("document.querySelector('#log').textContent.includes('completed Inspect')")
             page.click("#hide")
+            # A waiting schedule must not slip between stop and takeover.
+            page.select_option("#engine", "mock")
+            page.fill("#params", '{"seconds":90}')
+            page.click("#start")
+            page.wait_for_selector('#runs .row:has-text("Running")')
+            page.evaluate("""call({action:'schedule',first:Math.floor(Date.now()/1000)+2,
+                job:{action:'start',engine:'mock',seconds:0.1}})""")
+            page.wait_for_timeout(2200)
+            page.once("dialog", lambda dialog: dialog.accept())
             page.click("#control")
             wait("document.querySelector('#video').videoWidth > 0")
             wait("channel?.readyState === 'open'")
+            status = page.evaluate("call({action:'status'})")
+            assert status["runs"][0]["state"] == "cancelled"
+            assert status["busy"] and status["plans"][0]["remaining"] == 1
             assert page.is_disabled("#start")
             page.locator("#video").click(position={"x": 12, "y": 12})
 
@@ -118,6 +130,10 @@ def test(root):
             page.wait_for_selector("#view:enabled")
             page.wait_for_timeout(900)
             assert send_key("down") == send_key("up") == 0, "key stuck"
+            status = page.evaluate("call({action:'status'})")
+            assert status["plans"][0]["last"] == status["runs"][0]["id"]
+            assert status["runs"][0]["state"] == "succeeded"
+            print("atomic handover and deferred schedule passed")
             page.keyboard.up("a")
             page.select_option("#nodes", "phone")
             wait("capabilities?.controller === 'ADB'")
@@ -158,6 +174,9 @@ def test(root):
             page.wait_for_selector('#plans button:text("Resume")')
             page.click('#plans button:text("Resume")')
             page.wait_for_selector('#plans button:text("Pause")')
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.click('#plans button:text("Skip once")')
+            page.wait_for_selector('#plans .row:has-text("29 left")')
             page.click('#plans button:text("Remove")')
             page.wait_for_selector("#plansBox", state="hidden")
             print("classic form and schedule passed")
