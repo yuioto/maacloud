@@ -81,6 +81,7 @@ impl Session {
         Ok(id)
     }
 
+    /// PID of the owned process until reaped. An external window has no owned PID.
     pub fn id(&self) -> Option<u32> {
         self.child.as_ref().map(Child::id)
     }

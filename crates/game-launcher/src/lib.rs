@@ -32,16 +32,22 @@ use std::{
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    /// Absolute path to an installed executable, wrapper or compatibility tool.
     pub program: PathBuf,
+    /// Literal arguments after the program name. No shell expansion is applied.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Absolute working directory. An omitted value inherits the caller's directory.
     #[serde(default)]
     pub cwd: Option<PathBuf>,
+    /// Child-only overrides for the inherited environment.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
 }
 
 impl Profile {
+    /// Create a profile for an executable. Validation occurs when calling
+    /// [`Self::validate`] or building a [`Self::command`].
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Self {
             program: program.into(),
