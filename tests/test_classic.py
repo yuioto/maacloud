@@ -4,8 +4,9 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import Mock, patch
 
-from workers.classic import _maa_event
+from workers.classic import _maa_event, classic
 
 
 def logged(code, payload):
@@ -77,3 +78,38 @@ class ClassicEvents(unittest.TestCase):
             self.assertEqual(logged(20003, event), [])
             event.update(what="UseMedicine", details={"count": bad})
             self.assertEqual(logged(20003, event), [])
+
+
+class StartupGate(unittest.TestCase):
+    def run_daily(self, fail):
+        core = Mock()
+        core.AsstRunning.return_value = False
+        core.AsstGetVersion.return_value = b"fixture"
+        calls = []
+
+        def start(instance):
+            callback = core.AsstCreateEx.call_args.args[0]
+            calls.append("start")
+            callback(10000 if fail else 10002, b"{}", None)
+            callback(3, b"{}", None)
+            return True
+
+        core.AsstStart.side_effect = start
+        core.AsstAppendTask.side_effect = lambda _, name, params: calls.append(name) or 1
+        steps = ["StartUp", "Fight", "Award"]
+        cfg = dict(maa=".", serial="fixture", maa_tasks=steps)
+        job = dict(engine="maa", tasks=[{"type": name} for name in steps])
+        with patch("workers.classic.C.CDLL", return_value=core), redirect_stdout(io.StringIO()):
+            if fail:
+                with self.assertRaisesRegex(RuntimeError, "No further steps were sent"):
+                    classic(cfg, job)
+            else:
+                classic(cfg, job)
+        core.AsstDestroy.assert_called_once()
+        return calls
+
+    def test_wakeup_error_even_with_completion_keeps_battles_out_of_queue(self):
+        self.assertEqual(self.run_daily(True), [b"StartUp", "start"])
+
+    def test_successful_wakeup_releases_remaining_batch_in_order(self):
+        self.assertEqual(self.run_daily(False), [b"StartUp", "start", b"Fight", b"Award", "start"])
