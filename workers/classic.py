@@ -3,6 +3,7 @@
 import ctypes as C
 import json
 import os
+import tempfile
 import threading
 import time
 from contextlib import ExitStack
@@ -102,6 +103,48 @@ def _maa_batches(tasks):
             first = end
 
 
+def _pc_fight_rules():
+    # Desktop text can miss the Android templates even at 100% UI scale.
+    # Never fall through from an unmatched checkbox to StartButton1.
+    return {
+        "FightBegin": {
+            "next": [
+                "Fight@UsePrts-AnnihilationSuccess",
+                "Fight@UsePrts-Annihilation",
+                "Fight@CloudChecked",
+                "Fight@CloudEnable",
+                "Fight@PRTS#next",
+            ]
+        },
+        "CloudChecked": {
+            "template": "UsePrtsSuccess.png",
+            "roi": [985, 523, 159, 165],
+            "next": ["StartButton1"],
+        },
+        "CloudEnable": {
+            "algorithm": "OcrDetect",
+            "text": ["代理指挥"],
+            "roi": [1098, 558, 171, 63],
+            "action": "ClickSelf",
+            "postDelay": 500,
+            "next": ["CloudChecked"],
+        },
+        "AnnihilationConfirm": {
+            "algorithm": "OcrDetect",
+            "text": ["常态事务代理卡"],
+            "action": "DoNothing",
+            "roi": [914, 391, 332, 92],
+            "sub": ["CloudConfirm"],
+        },
+        "CloudConfirm": {
+            "algorithm": "OcrDetect",
+            "text": ["确认使用"],
+            "action": "ClickSelf",
+            "roi": [1030, 611, 228, 92],
+        },
+    }
+
+
 def _classic(cfg, job, stack):
     root = Path(cfg["maa"]).resolve()
     if os.name == "nt":
@@ -128,14 +171,28 @@ def _classic(cfg, job, stack):
         if code == 3:
             completed.set()
 
-    print("MaaCore", api("GetVersion", text)().decode())
+    version = api("GetVersion", text)().decode()
+    print("MaaCore", version)
     if not api("SetUserDir", boolean, text)(os.fsencode(Path.cwd())):
         raise RuntimeError("MaaCore user directory")
     # MaaCore expects the parent of resource/. Some packages keep libraries
     # and data in separate directories, e.g. lib/ and share/maa/.
     resources = Path(cfg.get("maa_resource_root", root)).resolve()
-    if not api("LoadResource", boolean, text)(os.fsencode(resources)):
+    load = api("LoadResource", boolean, text)
+    if not load(os.fsencode(resources)):
         raise RuntimeError("MaaCore resources")
+    if (
+        cfg.get("maa_backend") in ("rrwl", "x11")
+        and cfg.get("maa_pc_guard", version == "v6.17.5") is True
+        and job["engine"] == "maa"
+        and any(t["type"] == "Fight" for t in job["tasks"])
+    ):
+        overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        (overlay / "resource").mkdir()
+        (overlay / "resource/tasks.json").write_text(json.dumps(_pc_fight_rules()), encoding="utf8")
+        if not load(os.fsencode(overlay)):
+            raise RuntimeError("Failed to load the MaaCore PC Auto-Deploy check")
+        print("MaaCore PC Auto-Deploy check enabled")
     instance = api("CreateEx", handle, callback, handle)(event, None)
     if not instance:
         raise RuntimeError("MaaCore create")
