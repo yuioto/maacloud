@@ -91,6 +91,9 @@ def test_windows(directory):
             "socket": str(Path(directory) / "rrwl-check/control.sock"),
         }
         worker(directory, cfg, {"engine": "inspect", "target": "rrwl"})
+        if "MAA_ROOT" in os.environ:
+            cfg.update(maa=os.environ["MAA_ROOT"], maa_backend="rrwl")
+            worker(directory, cfg, {"engine": "inspect", "target": "maa_window"})
         worker(directory, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
         interrupted_input(directory, cfg)
         if "MAAEND_AGENT_TEST" in os.environ:
