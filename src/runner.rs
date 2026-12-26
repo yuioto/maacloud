@@ -3,6 +3,7 @@ mod active;
 mod delegated;
 mod game;
 mod incidents;
+mod recovery;
 use crate::identity::{encode, field, random};
 use crate::native::progress::Track;
 use active::Active;
@@ -146,6 +147,7 @@ pub struct Runner {
     progress: Option<Track>,
     game: Option<game::Game>,
     assistant: delegated::Assistant,
+    recovery: Option<recovery::Recovery>,
     pub(crate) db: rusqlite::Connection,
 }
 /// A bounded display name only. Keep task options out of historical summaries.
@@ -238,6 +240,7 @@ impl Runner {
             );
         }
         let assistant = delegated::Assistant::take(&mut cfg)?;
+        let recovery = recovery::Recovery::take(dir, &mut cfg)?;
         let game = game::Game::load(dir, &mut cfg)?;
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
@@ -284,6 +287,7 @@ impl Runner {
             dir: dir.canonicalize()?,
             cfg,
             assistant,
+            recovery,
             session: None,
             running: None,
             progress: None,
@@ -494,6 +498,7 @@ impl Runner {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
                 let timeout = self.validate_job(req, true)?;
+                self.invalidate_observation();
                 if let Some(game) = &mut self.game {
                     game.ensure(&mut self.cfg, req)?;
                 }

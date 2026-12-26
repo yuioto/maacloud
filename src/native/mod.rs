@@ -2,7 +2,7 @@
 //! node has to load a native engine, video encoder or project extension.
 mod classic;
 mod desktop;
-mod display;
+pub(crate) mod display;
 mod framework;
 mod media;
 pub(crate) mod pi;

@@ -21,9 +21,9 @@ fn responder_can_only_consume_one_unmodified_incident() -> Result<()> {
     );
     let req = json!({"action":"respond","id":"task","decision":"pause"});
     assert!(r.delegated("assistant", &req).is_err());
-    assert!(r.respond("plan", "pause").is_err());
+    assert!(r.respond("responder", "plan", "pause").is_err());
     for action in ["retry", "start", "stop", "resume", "acknowledge", "probe"] {
-        assert!(r.respond("task", action).is_err());
+        assert!(r.respond("responder", "task", action).is_err());
     }
     r.delegated("responder", &req)?;
     assert!(!r.needs_response()?);
@@ -54,13 +54,13 @@ fn override_or_expiry_prevents_a_stale_pause() -> Result<()> {
         let next = r.execute(&json!({"action":"plans"}))?[0]["next"].take();
         if action == "age" {
             r.db.execute("UPDATE incidents SET raised=unixepoch()-301", [])?;
-            assert_eq!(r.incident()?["choices"], json!(["review"]));
+            assert_eq!(r.incident("responder")?["choices"], json!(["review"]));
         } else if action == "acknowledge" {
             r.acknowledge("task")?;
         } else {
             r.execute(&json!({"action":action,"id":"plan","next":next}))?;
         }
-        assert!(r.respond("task", "pause").is_err(), "{action}");
+        assert!(r.respond("responder", "task", "pause").is_err(), "{action}");
     }
     Ok(())
 }
@@ -75,7 +75,7 @@ fn probes_are_local_and_probe_failures_do_not_recurse() -> Result<()> {
         json!({"incident_probe":"adb","serial":"SECRET"}),
     )?;
     failed(&r)?;
-    let event = r.incident()?;
+    let event = r.incident("responder")?;
     assert_eq!(event["choices"], json!(["review", "pause", "probe"]));
     assert!(!event.to_string().contains("SECRET"));
     r.db.execute_batch(

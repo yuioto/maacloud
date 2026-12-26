@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 pub(super) struct Assistant {
     jobs: BTreeMap<String, Value>,
     allow_stop: bool,
+    allow_response: bool,
     cooldown_seconds: i64,
     daily_limit: i64,
 }
@@ -21,6 +22,7 @@ impl Default for Assistant {
         Self {
             jobs: BTreeMap::new(),
             allow_stop: false,
+            allow_response: false,
             cooldown_seconds: 300,
             daily_limit: 10,
         }
@@ -60,8 +62,14 @@ impl Runner {
         self.tick()?;
         let fields = req.as_object().map_or(0, |o| o.len());
         match (role, field(req, "action")?, fields) {
-            ("responder", "incident", 1) => self.incident(),
-            ("responder", "respond", 3) => self.respond(field(req, "id")?, field(req, "decision")?),
+            ("assistant" | "responder" | "local", "incident", 1) => self.incident(role),
+            ("assistant" | "responder" | "local", "respond", 3)
+                if role != "assistant" || self.assistant.allow_response =>
+            {
+                self.respond(role, field(req, "id")?, field(req, "decision")?)
+            }
+            ("assistant" | "responder" | "local", "observe", 2) => self.handoff(role, req, false),
+            ("assistant" | "responder" | "local", "recover", 4) => self.handoff(role, req, true),
             ("assistant", "overview", 1) => self.overview(),
             ("assistant", "run_job", 3) => {
                 self.run_job(field(req, "name")?, field(req, "request_id")?)

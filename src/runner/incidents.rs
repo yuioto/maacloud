@@ -15,6 +15,8 @@ pub(super) fn install(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS incidents(
             id TEXT PRIMARY KEY, engine TEXT NOT NULL, kind TEXT NOT NULL, raised INTEGER NOT NULL,
             actor TEXT, decision TEXT, decided INTEGER, probe TEXT UNIQUE, reviewed INTEGER);
+        CREATE TABLE IF NOT EXISTS handoffs(
+            id TEXT PRIMARY KEY, looks INTEGER NOT NULL, button TEXT, outcome TEXT);
         CREATE INDEX IF NOT EXISTS incident_queue ON incidents(reviewed,decision);
         CREATE TEMP TRIGGER run_failure AFTER UPDATE OF state ON runs
         WHEN NEW.state IN ('failed','timed_out','unknown','stalled') AND OLD.state='running'
@@ -69,15 +71,15 @@ impl Runner {
         Ok(())
     }
 
-    pub(super) fn incident(&self) -> Result<Value> {
+    pub(super) fn incident(&self, role: &str) -> Result<Value> {
         let row=self.db.query_row(
             "SELECT i.id,i.engine,i.kind,unixepoch()-i.raised BETWEEN 0 AND 300,
                     EXISTS(SELECT 1 FROM schedules WHERE last=i.id AND remaining>0 AND paused=0),
-                    i.id=(SELECT id FROM runs ORDER BY rowid DESC LIMIT 1)
+                    i.id=(SELECT id FROM runs ORDER BY rowid DESC LIMIT 1),i.phase
              FROM incidents i WHERE reviewed IS NULL AND decision IS NULL ORDER BY i.rowid DESC LIMIT 1",
             [],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,
-                      r.get::<_,bool>(3)?,r.get::<_,bool>(4)?,r.get::<_,Option<bool>>(5)?))).optional()?;
-        let Some((id, engine, kind, fresh, scheduled, latest)) = row else {
+                      r.get::<_,bool>(3)?,r.get::<_,bool>(4)?,r.get::<_,Option<bool>>(5)?,r.get::<_,String>(6)?))).optional()?;
+        let Some((id, engine, kind, fresh, scheduled, latest, phase)) = row else {
             return Ok(Value::Null);
         };
         let mut choices = vec!["review"];
@@ -94,16 +96,24 @@ impl Runner {
                 choices.push("probe");
             }
         }
-        let phase: String =
-            self.db
-                .query_one("SELECT phase FROM incidents WHERE id=?", [&id], |r| {
-                    r.get(0)
-                })?;
-        Ok(json!({"id":id,"engine":engine,"kind":kind,"phase":phase,"choices":choices}))
+        let mut event =
+            json!({"id":id,"engine":engine,"kind":kind,"phase":phase,"choices":choices});
+        if fresh
+            && latest == Some(true)
+            && !self.busy()
+            && self.session.is_none()
+            && self
+                .recovery
+                .as_ref()
+                .is_some_and(|p| p.permits(role, &event, &self.cfg))
+        {
+            event["visual"] = true.into();
+        }
+        Ok(event)
     }
 
-    pub(super) fn respond(&mut self, id: &str, decision: &str) -> Result<Value> {
-        let event = self.incident()?;
+    pub(super) fn respond(&mut self, role: &str, id: &str, decision: &str) -> Result<Value> {
+        let event = self.incident(role)?;
         ensure!(
             event["id"] == id
                 && event["choices"]
@@ -115,9 +125,9 @@ impl Runner {
         // even a read-only check so a crash cannot dispatch the check twice.
         let tx = self.db.transaction()?;
         let n = tx.execute(
-            "UPDATE incidents SET decision=?,actor='responder',decided=unixepoch()
+            "UPDATE incidents SET decision=?,actor=?,decided=unixepoch()
              WHERE id=? AND reviewed IS NULL AND decision IS NULL",
-            [decision, id],
+            [decision, role, id],
         )?;
         ensure!(n == 1, "incident already handled");
         if decision == "pause" {
@@ -140,8 +150,8 @@ impl Runner {
 
     pub(super) fn incident_history(&self) -> Result<Value> {
         let mut q=self.db.prepare(
-            "SELECT i.id,i.engine,i.kind,i.raised,i.actor,i.decision,i.decided,i.probe,r.state,i.reviewed,i.phase
-             FROM incidents i LEFT JOIN runs r ON r.id=i.probe
+            "SELECT i.id,i.engine,i.kind,i.raised,i.actor,i.decision,i.decided,i.probe,r.state,i.reviewed,i.phase,h.button,h.outcome,h.looks
+             FROM incidents i LEFT JOIN handoffs h ON h.id=i.id LEFT JOIN runs r ON r.id=i.probe
              ORDER BY i.reviewed IS NULL DESC,i.rowid DESC LIMIT 30")?;
         let rows = q
             .query_map([], |r| {
@@ -157,6 +167,9 @@ impl Runner {
                     "probe_state":r.get::<_,Option<String>>(8)?,
                     "reviewed":r.get::<_,Option<i64>>(9)?,
                     "phase":r.get::<_,String>(10)?,
+                    "button":r.get::<_,Option<String>>(11)?,
+                    "outcome":r.get::<_,Option<String>>(12)?,
+                    "observations":r.get::<_,Option<i64>>(13)?.unwrap_or(0),
                 }))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

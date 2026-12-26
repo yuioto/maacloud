@@ -44,6 +44,7 @@ impl Runner {
             }
             ensure!(!self.busy(), "Stop the automation task first");
         }
+        self.invalidate_observation();
         let mut worker = Worker::launch(&self.dir, &self.cfg, req)?;
         let answer = self.dir.join(format!("{}.answer", worker.id));
         let start = Instant::now();
