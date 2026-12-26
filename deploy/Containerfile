@@ -1,0 +1,24 @@
+# Build from the workspace root with a source-only context.
+FROM docker.io/library/rust:1.100.1-slim-trixie AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates cmake g++ make nasm pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY crates/game-launcher/Cargo.toml crates/game-launcher/
+COPY crates/game-launcher/src crates/game-launcher/src
+COPY src src
+COPY web web
+RUN cargo build --locked --release --bin maacloud
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 10001 -g 10001 -m 0700 /state
+COPY --from=build /build/target/release/maacloud /usr/local/bin/maacloud
+COPY LICENSE-MIT LICENSE-APACHE /usr/share/doc/maacloud/
+ENV HOME=/state
+WORKDIR /state
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/maacloud"]
+CMD ["--help"]
