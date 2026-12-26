@@ -47,8 +47,10 @@ impl Worker {
             command.env("MAAFW_BINARY_PATH", path);
         }
 
+        let script = format!("{}\n{script}", include_str!("../workers/supervisor.py"));
         command
-            .args(["-I", "-u", "-c", script])
+            .args(["-I", "-u", "-c", &script])
+            .arg(std::process::id().to_string())
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(file.try_clone()?)

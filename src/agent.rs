@@ -26,6 +26,16 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let lock = File::create(dir.join("agent.lock"))?;
     lock.try_lock().context("agent already running")?;
+    // Workers take a shared flock before touching the device. An old agent
+    // may have been killed, so wait for its workers to release the seat.
+    #[cfg(unix)]
+    {
+        let check = File::options()
+            .create(true)
+            .append(true)
+            .open(dir.join("workers.lock"))?;
+        check.try_lock().context("previous worker still active")?;
+    }
     let config = dir.join("local.json");
     let cfg = if config.exists() {
         read(&config)?
