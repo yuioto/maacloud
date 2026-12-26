@@ -503,20 +503,20 @@ function renderCatalog() {
 }
 
 const screenVideo = $('video');
-let peer, channel, session, manual;
+let peer, channel, session, manual, closing = false;
 function send(event) {
   if (manual && channel?.readyState==='open') channel.send(JSON.stringify(event));
 }
 function mediaState(running, text) {
   if (manual) $('busy').textContent='In control';
-  $('start').disabled = Boolean(manual);
-  $('nodes').disabled = running;
-  $('view').disabled = running || !capabilities?.video;
-  $('control').disabled = running || !capabilities?.video || !capabilities.control;
+  $('start').disabled = Boolean(manual) || closing;
+  $('nodes').disabled = running || closing;
+  $('view').disabled = running || closing || !capabilities?.video;
+  $('control').disabled = running || closing || !capabilities?.video || !capabilities.control;
   if (!running) $('idle').textContent = capabilities?.video ?
     'Choose Watch or Take control to connect directly' : 'Set video to rrwl, x11 or adb in the node’s local.json';
   $('disconnect').disabled = !running;
-  $('media').textContent = text;
+  $('media').textContent = closing ? 'Releasing input…' : text;
 }
 function clearPeer() {
   const old = peer;
@@ -528,17 +528,26 @@ function clearPeer() {
   mediaState(false, 'Disconnected');
 }
 async function closePeer() {
+  if (closing) return;
   const id = session, node = selected;
+  // An established seat belongs to the worker until its signed reply.
+  // Cancelling an offer that has no ID can still switch nodes immediately.
+  closing = Boolean(id);
   try { send({type:'release'}); } catch { /* The node also releases on disconnect. */ }
   clearPeer();
   if (id) {
-    await requestNode({action:'disconnect',id}, node);
+    try {
+      await requestNode({action:'disconnect',id}, node);
+    } finally {
+      closing = false;
+      if (node === selected && !peer) mediaState(false,'Disconnected');
+    }
     if (node===selected) await refresh();
   }
 }
 async function connect(control) {
   notice();
-  if (peer) return;
+  if (peer || closing) return;
   const pc = peer = new RTCPeerConnection({iceServers:ice});
   try {
     await openPeer(pc,control);

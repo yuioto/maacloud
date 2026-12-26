@@ -56,7 +56,25 @@ fn take_over(page: &mut Chrome, seat: &Seat) -> Result<()> {
     page.key("KeyA", true)?;
     thread::sleep(Duration::from_millis(400));
     ensure!(!seat.key("down")?, "remote key was not held");
+    // Hold the signed disconnect acknowledgement after closing the browser
+    // peer. Controls must remain unavailable while the worker releases input.
+    page.eval(
+        "(()=>{
+        const original=window.fetch;
+        window.fetch=async(url,options)=>{
+            const reply=await original(url,options);
+            if (url==='/node/home' && JSON.parse(options.body).action==='disconnect') {
+                window.fetch=original;
+                await new Promise(resolve=>{window.released=resolve});
+            }
+            return reply;
+        };
+    })()",
+    )?;
     page.click("#disconnect")?;
+    page.wait("!!window.released")?;
+    ensure!(page.eval("$('view').disabled && $('start').disabled && $('control').disabled && $('nodes').disabled")?==true);
+    page.eval("window.released()")?;
     page.wait("!$('view').disabled")?;
     until(5, || Ok(seat.key("down")?.then_some(())))?;
     ensure!(seat.key("up")?, "remote key did not release");
