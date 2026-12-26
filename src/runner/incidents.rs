@@ -71,7 +71,7 @@ impl Runner {
         Ok(())
     }
 
-    pub(super) fn incident(&self, role: &str) -> Result<Value> {
+    pub(crate) fn incident(&self, role: &str) -> Result<Value> {
         let row=self.db.query_row(
             "SELECT i.id,i.engine,i.kind,unixepoch()-i.raised BETWEEN 0 AND 300,
                     EXISTS(SELECT 1 FROM schedules WHERE last=i.id AND remaining>0 AND paused=0),
@@ -112,7 +112,7 @@ impl Runner {
         Ok(event)
     }
 
-    pub(super) fn respond(&mut self, role: &str, id: &str, decision: &str) -> Result<Value> {
+    pub(crate) fn respond(&mut self, role: &str, id: &str, decision: &str) -> Result<Value> {
         let event = self.incident(role)?;
         ensure!(
             event["id"] == id

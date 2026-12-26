@@ -64,6 +64,7 @@ impl Worker {
 
         command
             .arg("__worker")
+            .env_remove("MAACLOUD_MODEL_TOKEN")
             .arg(std::process::id().to_string())
             .current_dir(dir)
             .stdin(Stdio::piped())

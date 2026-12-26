@@ -37,11 +37,12 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
         check.try_lock().context("previous worker still active")?;
     }
     let config = dir.join("local.json");
-    let cfg = if config.exists() {
+    let mut cfg = if config.exists() {
         read(&config)?
     } else {
         json!({})
     };
+    let mut local = crate::responder::local::Local::take(&dir, &mut cfg)?;
     let mut runner = Runner::load(&dir, cfg)?;
     let mut inbox = Inbox::load(&dir.join("inbox.sqlite"))?;
     eprintln!("Agent {} ready", link.keys.node);
@@ -52,6 +53,9 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             return Ok(());
         }
         runner.due()?;
+        if let Some(model) = &mut local {
+            model.tick(&mut runner)?;
+        }
         if let Some((expires, ref reply)) = pending {
             if now()? >= expires || link.post("reply", reply).is_ok() {
                 pending = None;
@@ -61,7 +65,7 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             }
         }
         // A single routing bit avoids waking sleeping nodes to check for incidents.
-        let hint: &[u8] = if responder && runner.needs_response()? {
+        let hint: &[u8] = if responder && local.is_none() && runner.needs_response()? {
             b"1"
         } else {
             &[]
@@ -79,6 +83,9 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
                     }
                     std::thread::sleep(Duration::from_millis(200));
                     runner.due()?;
+                    if let Some(model) = &mut local {
+                        model.tick(&mut runner)?;
+                    }
                 }
                 backoff = (backoff * 2).min(8);
                 continue;
@@ -112,6 +119,12 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
             .and_then(|req| match role {
                 "client" if req["action"] == "status" => {
                     let mut status = runner.execute(&req)?;
+                    status["local_model"] =
+                        json!(
+                            local
+                                .as_ref()
+                                .map(|m| if m.busy() { "thinking" } else { "ready" })
+                        );
                     status["delegates"] =
                         json!(delegates.iter().map(|(role, _)| role).collect::<Vec<_>>());
                     Ok(status)

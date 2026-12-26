@@ -95,7 +95,9 @@ impl Game {
             _ => return Ok(()),
         }
         self.session.ensure_with(|| {
-            crate::native::prepare_game(cfg, &self.backend, self.pinned, self.profile.command()?)
+            let mut command = self.profile.command()?;
+            command.env_remove("MAACLOUD_MODEL_TOKEN");
+            crate::native::prepare_game(cfg, &self.backend, self.pinned, command)
         })?;
         Ok(())
     }
