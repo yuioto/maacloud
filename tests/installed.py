@@ -12,13 +12,26 @@ from pathlib import Path
 from network import exe
 
 
+def configured_targets(cfg):
+    targets = []
+    if cfg.get("maa"):
+        targets.append("maa")
+    if cfg.get("project") and cfg.get("controller"):
+        targets.append("maafw")
+    if not targets:
+        raise ValueError("local.json must specify maa or both project and controller")
+    return targets
+
+
 def inspect(local):
+    data = local.read_bytes()
+    targets = configured_targets(json.loads(data))
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         subprocess.run([exe, "provision", root, "local"], check=True)
         dest = root / "agent/local"
         dest.mkdir()
-        (dest / "local.json").write_bytes(local.read_bytes())
+        (dest / "local.json").write_bytes(data)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -46,10 +59,16 @@ def inspect(local):
                     raise RuntimeError(result.get("error"))
                 return result["data"]
 
-            catalog = action(action="catalog")
-            print(catalog["name"], catalog["controller"], len(catalog["tasks"]), "compatible tasks")
-            assert catalog["tasks"]
-            for target in ("maa", "maafw"):
+            if "maafw" in targets:
+                catalog = action(action="catalog")
+                print(
+                    catalog["name"],
+                    catalog["controller"],
+                    len(catalog["tasks"]),
+                    "compatible tasks",
+                )
+                assert catalog["tasks"]
+            for target in targets:
                 run = action(action="start", engine="inspect", target=target)
                 for _ in range(40):
                     latest = action(action="status")["runs"][0]
