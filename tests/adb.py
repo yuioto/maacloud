@@ -24,6 +24,7 @@ def setup(temp):
         "controller": "ADB",
         "adb_input": "AdbShell",
         "adb_capture": "Encode",
+        "wait_ready_seconds": 5,
     }
 
 
@@ -37,6 +38,7 @@ def test(temp):
         assert "screencap" in (temp / "commands").read_text()
     worker(temp, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
     commands = (temp / "commands").read_text()
+    assert "-s fixture shell getprop sys.boot_completed" in commands
     assert "exec-out screencap -p" in commands
     assert "shell input tap 15 15" in commands
     assert " push " not in commands

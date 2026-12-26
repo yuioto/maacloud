@@ -37,6 +37,8 @@ def main():
         sys.exit(1)
     if "get-state" in cmd:
         print("device")
+    elif cmd == "-s fixture shell getprop sys.boot_completed":
+        print("0" if Path(__file__).with_name("booting").exists() else "1")
     elif "shell cat" in cmd:
         while data := os.read(0, 1024):
             os.write(1, data)

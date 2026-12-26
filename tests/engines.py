@@ -87,8 +87,10 @@ def test_windows(directory):
             "project": str(root / "tests/fixture"),
             "controller": "Desktop",
             "backend": "rrwl",
+            "wait_ready_seconds": 5,
             "socket": str(Path(directory) / "rrwl-check/control.sock"),
         }
+        worker(directory, cfg, {"engine": "inspect", "target": "rrwl"})
         worker(directory, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
         interrupted_input(directory, cfg)
         if "MAAEND_AGENT_TEST" in os.environ:

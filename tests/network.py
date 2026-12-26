@@ -8,6 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from adb import setup
+
 exe = Path(os.getenv("MAACLOUD", "target/debug/maacloud")).resolve()
 
 
@@ -23,6 +25,9 @@ def stop(p):
 
 def test(root):
     sp.run([exe, "provision", root, "test"], check=True)
+    local = root / "agent/test"
+    local.mkdir()
+    (local / "local.json").write_text(json.dumps(setup(local)))
     profile = "test.secret.json"
     relay = launch(["serve", root / "relay", "127.0.0.1:0"])
     agent = None
@@ -49,6 +54,22 @@ def test(root):
         second = call(action="start", engine="mock", seconds=20)
         assert call(action="stop", id=second["id"])["idle"]
         assert call(action="status")["runs"][0]["state"] == "cancelled"
+        # The ADB transport is online but Android is not ready. Confirm the
+        # supervisor stops a real worker and never injects input in this phase.
+        (local / "booting").touch()
+        probe = call(action="start", engine="inspect", target="adb", timeout=1)
+        time.sleep(1.6)
+        latest = call(action="status")["runs"][0]
+        assert latest["id"] == probe["id"] and latest["state"] == "timed_out"
+        assert "waiting for adb" in call(action="log", id=probe["id"])["log"]
+        (local / "booting").unlink()
+        call(action="start", engine="inspect", target="adb")
+        time.sleep(0.4)
+        assert call(action="status")["runs"][0]["state"] == "succeeded"
+        assert set((local / "commands").read_text().splitlines()) == {
+            "-s fixture shell getprop sys.boot_completed"
+        }
+        print("signed device checks and real worker timeout passed")
         with sqlite3.connect(root / "relay" / "relay.sqlite") as db:
             assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             for cmd, reply in db.execute("SELECT command,reply FROM packets"):
@@ -79,7 +100,7 @@ def test(root):
         assert addr in relay.stderr.readline()
         status = call(action="status")
         assert status["plans"][0]["last"] == status["runs"][0]["id"] == row[0]
-        assert len(status["runs"]) == 3
+        assert len(status["runs"]) == 5
         print("exclusive agent, offline execution and relay restart passed")
         print("network smoke passed")
     finally:
