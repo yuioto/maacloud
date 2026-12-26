@@ -9,6 +9,7 @@ The Rust workspace contains the main MaaCloud program and a launcher library tha
 | src/main.rs | Command-line entry point |
 | src/identity.rs, src/lib.rs, src/inbox.rs | Offline pairing, encryption, signature verification, and node-side deduplication |
 | src/http.rs, src/queue.rs | HTTP protocol, short-lived message delivery, heartbeats, and leases |
+| src/fleet.rs, src/fleet/ | Capacity reconciliation, process supervision and Kubernetes Pod management |
 | src/agent.rs, src/runner.rs, src/schedule.rs, src/templates.rs | Exclusive node access, process management, offline schedules, and templates |
 | src/mcp.rs, src/responder.rs, src/responder/ | Delegated MCP tools, managed incident response and offline model inference |
 | src/native/progress.rs, src/runner/incidents.rs, src/runner/recovery.rs | Engine progress, one-shot response authorization and bounded visual handoff |
@@ -32,7 +33,7 @@ The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node
 
 | Owner | Table | Keys and fields |
 |---|---|---|
-| Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time), attention (optional incident hint) |
+| Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time or zero during sleep), attention (optional incident hint), wake (optional routing deadline) |
 | Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, fetched, encrypted command, encrypted reply |
 | Node inbox.sqlite | processed_commands | id (primary key), expires. Committed with FULL synchronization before execution |
 | Node jobs.sqlite | runs | id (primary key), engine, state, started, ended, label |
@@ -53,12 +54,14 @@ The coordinator accepts `POST /v1/{node}/{operation}` with the caller’s role-s
 | Operation | Caller | Input | Output |
 |---|---|---|---|
 | submit | Client | Signed and encrypted command | Empty |
-| poll | Node | Empty | One command with a 10-second lease, or empty |
+| poll | Node | Empty or ASCII 1 for a pending managed incident | One command with a 10-second lease, or empty |
 | reply | Node | Signed and encrypted reply | Empty |
 | result | Client | Ticket ID | Matching reply, or empty |
 | {assistant,responder}/submit, {assistant,responder}/result | Corresponding delegate | Same encrypted wire format and ticket IDs | Same queue with identity-specific reply encryption |
 | responder/attention | Responder | Empty | A pending-work hint. Only a verified incident can authorize a response |
-| seen | Client | Empty | Last poll time, only a hint that the node is online |
+| seen | Client | Empty or `state` | Last poll time, or `sleeping` for a state query after voluntary sleep |
+| demand, fleet/demand | Node or fleet reader respectively | Empty | ASCII 1 for available work or a due wake, otherwise 0. No lease or heartbeat |
+| sleep | Node | One big-endian 64-bit wake deadline, zero for no remote wake | ASCII 1 after checking for new work and recording idle state atomically. ASCII 0 keeps polling |
 
 1. The client generates a random 16-byte ID and sets a validity period of up to 60 seconds. For each packet it performs a fresh ML-KEM-768 encapsulation, encrypts the request with ChaCha20-Poly1305, then signs it with ML-DSA-65.
 2. The coordinator queues requests by node, keeping up to 64 unexpired tickets per node. It marks a ticket as fetched the first time result returns a nonempty reply. When the queue is full, a new request can replace the oldest ticket for that node whose reply has already been returned. This prevents frequent status checks from filling the queue. Tickets for running requests and replies awaiting collection remain until they expire. If all 64 tickets must be kept, the coordinator rejects new requests. Database upgrades treat existing tickets as unread.

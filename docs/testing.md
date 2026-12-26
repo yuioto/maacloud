@@ -53,6 +53,10 @@ cargo test --locked --test system -- --ignored standalone:: network:: orphan::
 | Test | What it checks |
 | --- | --- |
 | `standalone` | Runs the embedded service with an empty PATH, signs a mock job and reads the result. |
+| `delegation`, `mcp` | Exercise private replies, revoked keys, incorrect routing, MCP initialization, tool validation, duplicate requests and cancellation. |
+| `responder`, `recovery` | Use a local chat completion fixture and synthetic ADB. Verify real MaaCore and MaaFW failures, offline inference, restricted crops, stale images, one tap and a separate verification result. No model account is needed. |
+| `fleet` | Run concurrent workers, interrupt the relay, preserve schedules and test sleeping nodes on a private Chrome profile. |
+| `kubernetes` | Exercise the REST driver against a loopback API fixture that runs an actual worker with a temporary profile. Verify identity checks and delete preconditions without a cluster. |
 | `network` | Tests separate nodes and relay, duplicate agents, encrypted receipts, password fields, device timeouts, relay restart and offline schedules. |
 | `orphan` | Replaces a temporary binary, kills the original agent, uses a Linux pidfd to confirm worker exit and checks recovery. |
 | `adb` | Uses MaaFramework to capture a synthetic 720p device and tap it. With `MAA_ROOT` set, runs an inert MaaCore step too. |

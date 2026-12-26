@@ -33,10 +33,16 @@
   ML-DSA signature and decrypts the message before using local policy.
   A valid client key has operator access on that node. Each node has a
   separate client key and one locally selected runtime.
-* Only the local UI process reads client keys. It serves embedded assets
+* Keep the client keys on the trusted signing host for the UI and CLI.
+  The local UI serves embedded assets
   and signs actions on authenticated loopback requests with a matching
   Origin and Host. Never share its URL, session token, profiles or terminal
   logs. A compromised endpoint can still act as that operator.
+* A [fleet](workers.md) sees timing and capacity metadata. A malicious
+  relay can trigger extra cold starts or suppress a wake. Configure hard
+  limits outside the relay. The Kubernetes scaler needs workload creation
+  privileges in the worker namespace. Keep it separate from the public
+  coordinator. Trust the worker host with local account data.
 * The signed offer grants one WebRTC peer up to 300 seconds of viewing or
   manual control. Offer and answer include the DTLS fingerprints inside
   encrypted, signed envelopes. Media and individual input events use WebRTC

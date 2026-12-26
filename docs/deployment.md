@@ -1,5 +1,8 @@
 # Distributed deployment
 
+For fixed cloud nodes, process pools or Kubernetes, see [worker deployment](workers.md).
+For MCP and model-assisted incident handling, see [agent assistance](agents.md).
+
 ## Pairing
 
 Generate separate credentials for each node on a trusted offline machine. Names must be 1–48 characters long and may contain only ASCII letters, digits, underscores, and hyphens. Never upload the entire state directory to the server.
@@ -110,6 +113,7 @@ EOF
 - Pausing or removing a schedule leaves running tasks active. Resuming skips slots missed during the pause. Use the separate stop action to end the current task.
 - “Skip once” deducts only the displayed occurrence and keeps later times unchanged. When sending `{"action":"skip","id":"PLAN_ID","next":1800000000}` from the command line, replace next with the current value returned by plans. The node rejects the operation if the schedule has changed or is paused.
 - `job.timeout` limits each run in seconds. A direct start command accepts the same timeout field. The node can set a cap in `local.json` using `max_run_seconds`. Both accept integers from 1 second to 366 days. The smaller limit applies. Omitting both leaves the runtime unlimited. A separate thread monitors real tasks and the node records their status on the next poll. A timeout sets the state to `timed_out` and pauses the remaining runs on that schedule. An ordinary failure leaves the next run scheduled and triggers no automatic retry of the current run.
+- The optional node setting `stall_seconds` adds a separate no-progress limit for native tasks. A stalled task pauses the schedule. An authorized responder can pause future slots after a failure. The owner reviews and resumes plans explicitly.
 
 The agent backs off for 1–8 seconds between reconnection attempts. Commands expire within 60 seconds of creation. If a client request times out, check the status first. The control plane can redeliver after 10 seconds. The node records the command ID durably before execution, so a crash can leave a command unexecuted. On restart, the node marks unfinished runs as unknown and pauses the remaining runs of associated schedules. Check the device, any leftover processes, and the game state before deciding whether to resume.
 

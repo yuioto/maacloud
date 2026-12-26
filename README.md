@@ -23,6 +23,7 @@ Prepare the authorized device and game environment, check the resources, then ve
 
 ## User guides
 
+- [Fixed and elastic workers on local hosts, cloud VMs and Kubernetes](docs/workers.md)
 - [Offline and managed incident response, MCP agents and visual recovery](docs/agents.md)
 - [Directory layout, database, communication, and roadmap](docs/architecture.md)
 - [Pairing, remote deployment, command line, and scheduling](docs/deployment.md)
@@ -38,6 +39,7 @@ Prepare the authorized device and game environment, check the resources, then ve
 |---|---|---|
 | serve | SQLite WAL, last-seen times for nodes, transport credential hashes, and a short-lived queue of encrypted messages | HTTP, with external HTTPS termination required across machines |
 | agent | Authorization keys, device settings, run history, offline schedules, and logs | Polls the coordinator and connects over WebRTC on demand |
+| fleet | A list of enrolled seats and a concurrency cap | Runs fixed and on-demand agents on a trusted host or manages isolated Kubernetes Pods |
 | ui / call | Local signing and decryption keys, node public keys | The client connects directly to the node for media and sends commands through the coordinator |
 | mcp / respond | Separate optional delegated identities | A user agent or control-plane service requests only the operations authorized by the node |
 
