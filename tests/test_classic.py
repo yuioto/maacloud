@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from workers.classic import _maa_event, classic
+from workers.classic import _maa_event, _pc_fight_rules, classic
 
 
 def logged(code, payload):
@@ -86,6 +86,26 @@ class ClassicEvents(unittest.TestCase):
             self.assertEqual(logged(20003, event), [])
             event.update(what="UseMedicine", details={"count": bad})
             self.assertEqual(logged(20003, event), [])
+
+
+class PcFightRules(unittest.TestCase):
+    def test_start_requires_positive_confirmation(self):
+        rules = _pc_fight_rules()
+        entries = rules["FightBegin"]["next"]
+        self.assertNotIn("Fight@StartButton1", entries)
+        self.assertLess(entries.index("Fight@CloudChecked"), entries.index("Fight@CloudEnable"))
+        self.assertEqual(rules["CloudEnable"]["next"], ["CloudChecked"])
+        self.assertEqual(rules["CloudChecked"]["template"], "UsePrtsSuccess.png")
+        self.assertEqual(rules["CloudChecked"]["next"], ["StartButton1"])
+
+    def test_confirm_button_alone_is_insufficient(self):
+        rules = _pc_fight_rules()
+        card = rules["AnnihilationConfirm"]
+        self.assertEqual(card["text"], ["常态事务代理卡"])
+        self.assertEqual(card["action"], "DoNothing")
+        confirm = rules[card["sub"][0]]
+        self.assertEqual(confirm["text"], ["确认使用"])
+        self.assertEqual(confirm["action"], "ClickSelf")
 
 
 class ClassicResult(unittest.TestCase):
