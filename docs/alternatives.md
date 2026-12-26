@@ -32,7 +32,7 @@ Public cloud phones deserve separate consideration. For example, [Taoxin’s End
 
 ## What MaaCloud can automate today
 
-1. Prepare the device, local permissions, engine, project package, and a game session that is already signed in. Use “Inspect resources or devices” to verify the binding. Each node runs one automation task at a time.
+1. Prepare the device, local permissions, engine, project package, and a game session that is already signed in. Use “Inspect resources or devices” to verify the binding. On desktop, you can reuse an existing window or [run a local launcher on demand](engines.md#launch-local-games-on-demand). Each node runs one automation task at a time.
 2. Save templates, combine steps, then sign and send a schedule. The daily shortcut preselects 30 runs. Schedules have an end date and a limit of 365 runs, so renew them for long-term use. Authorized schedules remain active when the coordinator or browser shuts down.
 3. When work is due, the node selects the latest valid time slot. You can configure how long to wait for device startup, the total runtime limit, and the grace period for a late start. Watch the screen during a run or stop the task to take control. A timeout or unknown result pauses further runs on the affected schedule for review. Ordinary failures stay in the history with no automatic retry for that run.
 

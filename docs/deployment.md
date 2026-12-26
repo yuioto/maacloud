@@ -35,6 +35,8 @@ For single-machine testing, use http://127.0.0.1:8080. Across machines, terminat
 
 Run one agent per node. The first run creates state/agent/home/. Configure local.json there and restart the agent to apply changes. Standalone mode uses state/agent/local/. Prefer absolute paths throughout. Keep each node’s state directory separate to avoid overwriting another node’s state.
 
+Use [setup](engines.md#reuse-an-existing-installation) to select installed engines and games. A typical node needs only the MaaCloud executable and its local resources. If you enable [on-demand launch](engines.md#launch-local-games-on-demand), the service account needs access to the display socket, game, and launch configuration. Have the display service ready before the agent starts. Schedules trigger only locally authorized tasks. Clients cannot change the launch path.
+
 ### Unattended deployment
 
 Use “Inspect resources or devices” to verify the engine and bound device, then run a low-risk task manually and check the logs and video. Once verified, create a schedule and keep the agent and device available. Local authorizations survive closing the web page or shutting down the coordinator. An offline node cannot receive new commands, including pause and stop.

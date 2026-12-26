@@ -27,6 +27,38 @@ maacloud setup state local --project /opt/MaaEnd/interface.json --controller ADB
 
 After saving one of the sample configurations, run `maacloud standalone state`. For a separate node, follow [Pairing and deployment](deployment.md). Before the first run, stop any other automation controlling the same instance.
 
+## Launch local games on demand
+
+By default, the node connects only to games that are already running. To let scheduled tasks open the PC client, save a separate `game.json` file locally. The example below runs an existing foreground client on a dedicated rrwl display. Use absolute paths for your system. For native Wayland clients, simply remove `--xwayland`.
+
+```json
+{
+  "program": "/opt/bin/rrwl",
+  "args": ["run", "--xwayland", "--", "/opt/games/example/start"],
+  "cwd": "/opt/games/example",
+  "env": {"RRWL_INSTANCE": "play"}
+}
+```
+
+```sh
+# Keep the display running with a local service or in another terminal
+RRWL_INSTANCE=play RRWL_LAYOUT=fullscreen /opt/bin/rrwl serve 1280 720
+
+# Optional. Check the launch configuration separately in the foreground first
+maacloud launch ./game.json
+
+# Preview the configuration. After reviewing it, add --write to create a new node configuration
+maacloud setup state local --maa /opt/maa \
+  --rrwl "$XDG_RUNTIME_DIR/rrwl-play/control.sock" --game ./game.json
+```
+
+On an existing node, set `"game_profile":"/absolute/path/game.json"` in `local.json` and restart the Agent. The launch file can be up to 64 KiB. Only `program` is required. Arguments pass directly to the program without shell expansion. The file authorizes program execution, so restrict local read and write access and keep account credentials out of it. Third-party launchers can use [game-launcher](../crates/game-launcher/) directly.
+
+- **rrwl** requires a dedicated fullscreen instance that reports `window_count` and `next_window_id` in `/output/info`. The node sets `RRWL_SOCKET` in the launch environment to the control socket path. Specifying `--window` pins the window ID. If omitted, the node initially reuses window 1 and follows a new ID only when launching on demand on an empty display. It refuses to switch when other windows are present. If an external window with a higher ID survives a node restart, verify it locally and bind it explicitly.
+- **X11** uses an existing client or foreground launcher as `program`. Specify `--x11 'Full window title' --input --game ./game.json`. The node uses its existing DISPLAY and XAUTHORITY without pinning a window ID or PID. Even a hidden window with the same title blocks a duplicate launch. The node sends input only when it can identify a unique match.
+- **Lifecycle** Bind both engines to the same window if they share a launch configuration. The node launches the game on demand only when an authorized, non-mock task starts. Checking resources, saving templates, creating schedules, and viewing never launch the game. Stopping a task leaves the game running. On a normal shutdown, the node stops the foreground process it launched. Existing windows remain under external control. Use a foreground program that stays running. Avoid launchers that immediately exit after spawning a background process.
+- **Login and updates** Handle game login, updates, voice selection, and platform pop-ups locally. A ready window only confirms that the node can capture frames. First verify that your actual configuration reaches an interactive screen with the account signed in.
+
 ## Wait for the device after boot
 
 Optionally set `"wait_ready_seconds":90` on the node. Before starting a real task, the node waits for the bound Android device to finish booting, the specified rrwl window to be mapped, or the X11 window to become visible. The range is 0–600 seconds. The default is normally 0, which skips the wait, or 60 seconds when a local launch configuration is enabled. The wait counts toward the task timeout. Allow enough time for engine loading and execution as well. If the device stays unavailable, the node ends this run without switching devices or repeating any game actions already performed.
