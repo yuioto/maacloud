@@ -123,7 +123,6 @@ def test(root):
             page.keyboard.down("a")
             page.wait_for_timeout(400)
             assert send_key("down") != 0, "remote key was not held"
-            page.screenshot(path="/tmp/maacloud-browser.png", full_page=True)
             print("video", page.eval_on_selector("#video", "v=>[v.videoWidth,v.videoHeight]"))
             page.click("#disconnect")
             page.wait_for_selector("#view:enabled")
@@ -134,6 +133,40 @@ def test(root):
             assert status["runs"][0]["state"] == "succeeded"
             print("atomic handover and deferred schedule passed")
             page.keyboard.up("a")
+            if os.getenv("MAACLOUD_MEDIA_EXPIRY") == "1":
+                # Use the real five-minute grant. A browser that never sends
+                # disconnect must still relinquish input and unblock the node.
+                page.click("#control")
+                wait("channel?.readyState === 'open' && screenVideo.videoWidth === 1280")
+                page.locator("#video").focus()
+                page.keyboard.down("a")
+                page.wait_for_timeout(400)
+                assert send_key("down") != 0
+                started = time.monotonic()
+                decoded = 0
+                print("waiting for the signed five-minute grant to expire", flush=True)
+                while time.monotonic() - started < 280:
+                    page.wait_for_timeout(20000)
+                    frames = page.evaluate("screenVideo.getVideoPlaybackQuality().totalVideoFrames")
+                    assert frames > decoded, "video stalled before grant expiry"
+                    decoded = frames
+                    assert page.evaluate("channel?.readyState === 'open'")
+                    print("frames", decoded, flush=True)
+                page.wait_for_timeout(15000)
+                while send_key("down") != 0:
+                    assert time.monotonic() - started < 305, "expiry left a pressed key"
+                    page.wait_for_timeout(250)
+                released = time.monotonic() - started
+                assert send_key("up") == 0
+                assert 290 <= released < 305, released
+                assert not page.evaluate("call({action:'status'})")["busy"]
+                print("node released input after", round(released, 1), "seconds", flush=True)
+                page.wait_for_selector("#view:enabled", timeout=30000)
+                elapsed = time.monotonic() - started
+                assert 290 <= elapsed < 340, elapsed
+                wait("!peer && !manual && !channel")
+                page.keyboard.up("a")
+                print("browser disconnected after", round(elapsed, 1), "seconds", flush=True)
             page.select_option("#nodes", "phone")
             wait("capabilities?.controller === 'ADB'")
             assert "Completed" not in page.locator("#runs").inner_text()
