@@ -7,17 +7,15 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace --release
 cargo build --locked --release
-node --check web/app.js
 ```
 
 The tests cover signatures and receipt binding, incorrect recipients, tampering, expiration, replay, isolation between nodes, recovery, schedules, templates, local authorization, launcher process ownership, PI v2, desktop protocols, PC recognition safeguards, and media input. To test the library for third-party launchers separately, run `cargo test --locked -p game-launcher`.
 
 ## Native engines and launcher
 
-Run these tests only with trusted local installations. They require MaaCore v6.17.5, MaaEnd Linux v2.23.0, [rrwl](https://github.com/yuioto/rrwl), Xwayland, and Zenity. Adjust the paths to match your installation. Run the tests in groups because they require different isolated environments.
+Run these tests only with trusted local installations. The tested setup uses MaaCore v6.17.5, MaaEnd Linux v2.23.0, [rrwl](https://github.com/yuioto/rrwl), Xwayland, Zenity, and Chrome. Adjust the paths to match your installation. Run the tests in groups because they require different isolated environments.
 
 ```sh
-export MAACLOUD="$PWD/target/release/maacloud"
 export RRWL_BIN="$PWD/../rrwl/target/release/rrwl"
 export MAA_ROOT=/opt/maa
 export MAAEND_ROOT=/opt/MaaEnd
@@ -34,38 +32,51 @@ cargo test --locked --release --test launch -- --ignored
 - `launch` uses temporary keys and signed tasks to control Zenity on a dedicated fullscreen rrwl display. The native Wayland and `rrwl run` cases clear PATH. The case where both engines share Xwayland puts only Xwayland and xkbcomp on PATH. The tests verify that checks, mock tasks, and invalid tasks never launch the program, two valid tasks reuse the same window, the node follows a new ID after the window closes, and the node stops its own foreground program on exit.
 - The Xwayland case also sends a signed one-time schedule after closing the window, stops the coordinator, and verifies that the node independently opens a new window and completes the task. The CloudWeb case requires Chrome. It loads a local page with a temporary profile, uses PI to detect a color and click, then checks the actual browser title for a change.
 
-## Optional system and browser tests
+## System tests
 
-Only the test tools require Python. These cases use Python 3.12, temporary identities, simulated devices, and a temporary browser profile. No physical phone is connected. Point `MAAFW_BINARY_PATH` to the existing MaaFramework native library directory. The standalone example project was also tested with 6.0.0. Browser tests require a local Chrome installation. X11 tests require Xwayland. Keep the other environment variables from above.
+All test entry points use the Rust test harness. The system tests start isolated processes with temporary identities and directories. Cargo supplies the MaaCloud executable. Set `MAACLOUD` to an absolute path only to test another build.
+
+For the full suite, use the environment above. The installed-project test also needs an existing trusted node configuration with absolute paths. To run without that configuration, omit the export and add `--skip installed::installed` after the final `--`.
 
 ```sh
-python3.12 -m venv .venv-tests
-.venv-tests/bin/python -m pip install -r tests/requirements.txt
-export CHROME=/usr/bin/google-chrome-stable
-for test in standalone network orphan adb hosted engines browser x11 desktop
-do
-    .venv-tests/bin/python "tests/$test.py" || break
-done
+export MAACLOUD_LOCAL_CONFIG="$PWD/state/agent/local/local.json"
+cargo test --locked --release --lib pinned_x11_windows -- --ignored
+cargo test --locked --release --test system -- --ignored --test-threads=1 --nocapture
 ```
 
-- `standalone` starts the embedded services with an empty PATH and runs a mock task. `network` checks separate deployments, duplicate Agents, encrypted receipts, password field protection, device readiness timeouts, coordinator restarts, and offline schedules. `orphan` first replaces a temporary copy of the executable and verifies that the running node can still start tasks. It then forcibly terminates that node, uses a pidfd to confirm that the task subprocess exits, and checks recovery and a read-only probe.
-- `adb` simulates a 720p device and checks MaaFramework screenshots and taps. With MAA_ROOT set, it also runs MaaCore's AwardCheckSkip no-op. `hosted` requires both engines. It disconnects the coordinator, restarts the execution node, and verifies that two signed schedules due at the same time run one after the other.
-- `engines` runs a PI test project in an isolated rrwl window. It checks DirectHit, Click, read-only probes, and input release after an unexpected process exit. With MAA_ROOT set, it also tests a MaaCore no-op and the task queue.
-- `browser` checks switching between two nodes, forms, multi-select limits, combining templates, pausing and resuming schedules, skipping a run, logs, WebRTC video, key release, simulated Android taps, exclusive control, and the layout at 390 pixels wide.
-- Running `MAACLOUD_MEDIA_EXPIRY=1 .venv-tests/bin/python tests/browser.py` also keeps a takeover session open for five minutes. The test holds a key down, checks that the decoded frame count keeps increasing, and records when the node releases the key and when the browser is ready to reconnect.
-- `x11` runs native Rust tests on a dedicated Xwayland display. It checks hidden windows, colors, unique matches, targeted input, read-only policy, windows spanning screens, remapping, resizing, and destruction. `desktop` uses two windows to verify browser clicks, key release on disconnect, reuse of existing windows, and ownership of external windows after the node exits.
-
-If EGL and DMA-BUF are available, set `RRWL_RENDER_NODE=/dev/dri/renderD128` before starting the display, then run `launch`, `engines`, `x11`, and `desktop`. Adjust the path for your device. The Xwayland tests require DRI3.
-
-## Existing installations and extensions
+You can select individual tests without running the rest. For example, the following checks require only Linux, a Rust toolchain and loopback access.
 
 ```sh
-# Use absolute paths in the local configuration. Only read the task catalog and check resources
-.venv-tests/bin/python tests/installed.py state/agent/local/local.json
+cargo test --locked --test system -- --ignored standalone:: network:: orphan::
+```
 
-# Both native extensions bundled with MaaEnd Linux v2.23.0
+| Test | What it checks |
+| --- | --- |
+| `standalone` | Runs the embedded service with an empty PATH, signs a mock job and reads the result. |
+| `network` | Tests separate nodes and relay, duplicate agents, encrypted receipts, password fields, device timeouts, relay restart and offline schedules. |
+| `orphan` | Replaces a temporary binary, kills the original agent, uses a Linux pidfd to confirm worker exit and checks recovery. |
+| `adb` | Uses MaaFramework to capture a synthetic 720p device and tap it. With `MAA_ROOT` set, runs an inert MaaCore step too. |
+| `hosted` | Restarts the node with the relay offline. Two signed schedules fire at the same time and run serially on the same synthetic phone. Requires both engines. |
+| `engines` | Runs a PI project in a dedicated rrwl window. Checks capture, clicks and input release on process death. Also exercises installed engines when configured. |
+| `browser` | Tests a two-node WebRTC handover, late replies, held keys, forms, option limits, logs, saved recipes, schedule controls, ADB input and a 390-pixel viewport. |
+| `desktop` | Checks that a signed job and a browser can control one X11 window without touching another, releasing held keys on disconnect and leaving an external window open. |
+| `installed` | Copies the node configuration into a temporary workspace and reads the PI catalog and engine resources without starting a game. |
+
+The ADB fixture is a small Rust executable compiled with `rustc` in a temporary directory. It never contacts a phone. The browser tests start Chrome with a temporary profile and an inherited DevTools pipe. They use neither a personal browser profile nor a listening debugging port. The separate X11 test runs on a private Xwayland display and checks window selection, read-only access, remapping, resizing, coordinates and destruction.
+
+### Extended checks
+
+```sh
+# Observe a real five-minute signed grant while holding down a key.
+MAACLOUD_MEDIA_EXPIRY=1 cargo test --locked --release --test system browser::browser -- --ignored --nocapture
+
+# Load both trusted native extensions from MaaEnd Linux v2.23.0.
 MAAEND_AGENT_TEST=1 MAAFW_BINARY_PATH="$MAAEND_ROOT/maafw" \
-  .venv-tests/bin/python tests/engines.py
+  cargo test --locked --release --test system engines::engines -- --ignored --nocapture
 ```
 
-The extension test loads MaaEnd resources into a temporary project directory, copies the extensions, and adds a test click. The test fixtures exclude real clients, screenshots, accounts, and window IDs. Before retesting a real game, run the [read-only window check](engines.md#linux-windows). These tests cannot verify every game scenario, takeover of native Windows applications, NAT traversal over the public internet, or multi-user deployments.
+The expiry test samples decoded video frames and records when the node releases input and when the browser can reconnect. The extension test loads MaaEnd resources in a temporary project and adds one test click. To test the standalone PI fixture against a different SDK, point `MAAFW_BINARY_PATH` at its native library directory.
+
+On systems with EGL and DMA-BUF, export `RRWL_RENDER_NODE=/dev/dri/renderD128` before rerunning the display tests. Adjust the path to the local device. GPU-backed Xwayland tests also require DRI3.
+
+The fixtures use synthetic input. Before running a game, perform the [read-only window check](engines.md#linux-windows). The suite does not verify live account outcomes, native Windows control, internet NAT traversal or multi-user deployments.
