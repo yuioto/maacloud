@@ -1,6 +1,6 @@
 # Execution nodes and remote takeover
 
-At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. If you need Python 3.12, use an isolated environment and absolute paths. Keep real credentials, device addresses, and project resources out of the repository.
+At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. The node itself requires no Python installation. The node administrator chooses all engines and launch settings. Keep real credentials, device addresses, and project resources out of the repository.
 
 ## Reuse an existing installation
 
@@ -8,38 +8,37 @@ Run `maacloud setup ROOT NODE` on the execution node. By default, the command on
 
 ```sh
 # For a running desktop game, start in read-only mode. Substitute your local paths
-maacloud setup state local --maa /opt/maa --python /opt/worker/bin/python \
+maacloud setup state local --maa /opt/maa \
   --x11 'Full window title'
 
 # Use an existing local headless display and the maa-cli data directory
-maacloud setup state local --maa auto --python /opt/worker/bin/python \
+maacloud setup state local --maa auto \
   --rrwl "$XDG_RUNTIME_DIR/rrwl-play/control.sock" --window 1
 
-# Reuse an existing PI project, its Python environment, and an Android device
+# Reuse an existing PI project, its native libraries, and an Android device
 maacloud setup state local --project /opt/MaaEnd/interface.json --controller ADB \
-  --python /opt/fw512/bin/python --serial 127.0.0.1:5555 --adb /usr/bin/adb
+  --framework /opt/MaaEnd/maafw --serial 127.0.0.1:5555 --adb /usr/bin/adb
 ```
 
 - `--maa` accepts the path to an installation directory, a library file, or an executable from the same installation. On Linux, `auto` follows the [maa-cli data directory conventions](https://github.com/MaaAssistantArknights/maa-cli/blob/main/crates/maa-dirs/src/lib.rs) to look for MAA_DATA_DIR, XDG_DATA_HOME/maa, or ~/.local/share/maa and uses the lib and resource directories inside it. For a custom resource directory, add `--maa-resource /path/to/resource`. When resources and libraries are installed separately, the generated maa_resource_root points to the parent of resource.
 - `--project` accepts the project root or interface.json. Specify the controller name from the manifest. If the project bundles a maafw shared library, setup records its directory in framework_dir. Extensions, pre-tasks, and remote browser control are disabled by default. Authorize them locally on the node as needed. You can configure both engines in one command.
-- `--python` uses the interpreter from the original virtual environment and preserves symbolic links. Setup only checks that the path exists. Use “Inspect resources or devices” to verify compatibility between the native libraries, runtime environment, and PI version. You can set worker_python and media_python separately as described below.
+- `--framework` accepts an existing MaaFramework library directory or library file. If omitted, setup checks the project root, maafw, bin, lib, and `MAAFW_BINARY_PATH` in that order. Use “Inspect resources or devices” to verify the native library and resources. This check runs no project extensions.
 - You can keep using your existing launcher or service to manage a game. The Agent connects to an authorized ADB device, an isolated rrwl window, or a specific window in the current X session. The first X11 connection is read-only by default. After verifying the target, use `--input` to generate a configuration that enables input. On rrwl and ADB, signed tasks can control the instance. Browser takeover requires separate local authorization.
 
 After saving one of the sample configurations, run `maacloud standalone state`. For a separate node, follow [Pairing and deployment](deployment.md). Before the first run, stop any other automation controlling the same instance.
 
 ## Wait for the device after boot
 
-Optionally set `"wait_ready_seconds":90` on the node. Before starting a real task, the node waits for the bound Android device to finish booting or the specified rrwl window to be mapped. The range is 0–600 seconds. The default of 0 skips the wait. The wait counts toward the task timeout. Allow enough time for engine loading and execution as well. If the device stays unavailable, the node ends this run without switching devices or repeating any game actions already performed.
+Optionally set `"wait_ready_seconds":90` on the node. Before starting a real task, the node waits for the bound Android device to finish booting, the specified rrwl window to be mapped, or the X11 window to become visible. The range is 0–600 seconds. The default is normally 0, which skips the wait, or 60 seconds when a local launch configuration is enabled. The wait counts toward the task timeout. Allow enough time for engine loading and execution as well. If the device stays unavailable, the node ends this run without switching devices or repeating any game actions already performed.
 
 Under “Inspect resources or devices,” you can select a configured device individually. The corresponding commands are `{"action":"start","engine":"inspect","target":"adb"}` and `{"action":"start","engine":"inspect","target":"rrwl"}`. A standalone check allows five seconds by default if no wait is configured. Device checks read only the boot flag or window state. They do not check the game account, device lock state, or login status. The [ADB documentation](https://developer.android.com/tools/adb) explains that the system may still be booting after a device connects, so the check uses [Android's sys.boot_completed flag](https://android.googlesource.com/platform/system/core/+/refs/heads/main/rootdir/init.rc). If the device does not expose this property, you can keep the default setting.
 
 ## Classic MAA
 
-Install the full MaaCore directory for your system, including the native library, its adjacent shared library dependencies, and resource. This integration uses ctypes from the Python standard library and has no MaaFramework dependency. Authorize the Android device locally in advance and verify that it appears in `adb devices`. You can connect Redroid, Waydroid, and remote Android instances through an existing local ADB configuration.
+Install the full MaaCore directory for your system, including the native library, its adjacent shared library dependencies, and resource. A separate Rust subprocess dynamically loads the [MaaCore C API](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/include/AsstCaller.h) without depending on MaaFramework. Authorize the Android device locally in advance and verify that it appears in `adb devices`. You can connect Redroid, Waydroid, and remote Android instances through an existing local ADB configuration.
 
 ```json
 {
-  "python": "/usr/bin/python3",
   "maa": "/opt/maa",
   "adb": "/usr/bin/adb",
   "serial": "127.0.0.1:5555",
@@ -59,7 +58,7 @@ The console shows only the task types allowed by the node. Sanity farming defaul
 
 ### Official server daily routine
 
-If the node allows both StartUp and Award, select “CN daily routine” from the classic MAA dropdown. Select only the steps you need, review the generated task parameters, and run the routine once. For desktop windows, open the game and sign in beforehand. Handle login confirmations, agreements, or voice selection locally before proceeding.
+If the node allows both StartUp and Award, select “CN daily routine” from the classic MAA dropdown. Select only the steps you need, review the generated task parameters, and run the routine once. Sign in to the game locally first. Open the game in advance unless you have configured on-demand launch. Handle login confirmations, agreements, or voice selection locally before proceeding.
 
 The node sends one step at a time to MaaCore and waits for a success callback before sending the next. A failed or stopped step or a missing completion callback ends the routine. If the engine detects defeat, the node also tells it to stop the current task to prevent a native retry. Completed actions cannot be rolled back. Check remaining Sanity, proxy cards, and base status before running the routine again.
 
@@ -93,11 +92,10 @@ On rrwl and X11, MaaCore v6.17.5 enables adaptations for the Chinese PC client b
 
 If your installation already includes its own adaptations, set `"maa_pc_guard":false` in the node's local.json to disable the PC recognition adjustments and scaling checks above. Other versions use the engine's original recognition rules by default. You can set this option to true after verifying that task names and resources are compatible. It has no effect on ADB or PI v2. The node also checks whether rrwl input is in use before starting. A viewing session may run concurrently.
 
-Start the game locally on the node first. For X11 or XWayland, the Agent must share a trusted X session with the game and have access to DISPLAY and its authorization file. Install the system libxcb package and install the packages in requirements.txt in the Python 3.12 environments used for tasks and media. Run `xprop _NET_WM_NAME WM_CLASS _NET_WM_PID`, click the target, and verify its full title. The following example enables only window inspection and viewing.
+For the first check, start the game manually on the node. For X11 or XWayland, the Agent must share a trusted X session with the game and have access to DISPLAY and its authorization file. The window adapter uses Rust's x11rb. Run `xprop _NET_WM_NAME WM_CLASS _NET_WM_PID`, click the target, and verify its full title. The following example enables only window inspection and viewing.
 
 ```json
 {
-  "python": "/opt/worker/bin/python",
   "maa": "/opt/maa",
   "maa_backend": "x11",
   "x11": {"title": "Replace with the full window title", "input": false},
@@ -111,25 +109,18 @@ Start the game locally on the node first. For X11 or XWayland, the Agent must sh
 2. If multiple windows share the same title, add class, pid, or id to x11 to narrow the match. The last two are integers and may change after a restart. The node refuses to act unless it can identify a single visible window. The session pins the window and stops using it if its size, title, class, or process ID changes. Remote requests cannot supply window selectors.
 3. After verification, set `"input":true` on the node to allow window tasks. Browser takeover also requires `"allow_control":true`. Restart the Agent after editing local.json. The node sends events directly to the window without moving the host pointer or changing focus. Some applications ignore these events. A dedicated display session is safer because X11 clients supply their own titles and PIDs, which cannot authenticate them.
 
-Frame capture first tries to read the target window through XCB. If the window is partially off screen, the adapter tries to read its pixels through XComposite. If the server lacks support or the image is incomplete before the first repaint, move the window back on screen and check again. Start a new session after the window closes or is remapped.
+Frame capture first tries to read the target window directly. If the window is partially off screen, the adapter tries to read its pixels through XComposite. If the server lacks support or the image is incomplete before the first repaint, move the window back on screen and check again. Start a new session after the window closes or is remapped.
 
 Classic MAA uses ADB by default. If you set maa_backend to x11 or rrwl, use a local MaaCore build that supports [PlayTools v3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/src/MaaCore/Controller/PlayToolsController.cpp). Version v6.17.5 has been verified. On Linux, the adapter uses an ephemeral loopback port and checks /proc/self/fd to confirm that the connection belongs to the current process. Window mode requires no serial. Set `"start_game_enabled":false` in StartUp. The adapter fits the window image into 1280×720 without stretching, fills unused space with black, maps touch coordinates back to the original image, and rejects touches in the padding. Prefer a 16:9 game window. At other aspect ratios, the game's interface may fall outside the recognition regions defined by MAA resources.
 
-For rrwl, switch to `"maa_backend":"rrwl","video":"rrwl"` and identify the window with socket and window as described below. For PI v2, set `"backend":"x11"` or `"backend":"rrwl"` separately, using the same window and the project's controller and resource. X11 mode supports Custom, Linux, WlRoots, and Win32 desktop controllers. It provides frame capture, single-touch taps and drags, and common keys. Text input and application lifecycle management are unavailable.
+For rrwl, switch to `"maa_backend":"rrwl","video":"rrwl"` and identify the window with socket and window as described below. For PI v2, set `"backend":"x11"` or `"backend":"rrwl"` separately, using the same window and the project's controller and resource. X11 mode supports Custom, Linux, WlRoots, and Win32 desktop controllers. It provides frame capture, single-touch taps and drags, and common keys. Text input is unavailable. The node's local configuration manages game launch separately.
 
 ## MaaFramework and MaaEnd
 
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-```
-
-Most projects can use the environment above. The extensions in **MaaEnd Linux v2.23.0** require protocol 7. For testing, we created a separate Python environment, installed `maafw==5.12.3 numpy==2.5.5`, and pointed framework_dir to MaaEnd's bundled maafw directory (v5.13.0-beta.1). The default native libraries in standalone installations of maafw 5.13.1 and 6.0.0 use protocols 8 and 9 respectively. They can load resources successfully but cannot connect to these extensions. Match other versions to the corresponding distribution.
+The node uses the [MaaFramework Rust bindings](https://github.com/MaaXYZ/maa-framework-rs) to load native libraries dynamically for each project. The `maafw` directory bundled with **MaaEnd Linux v2.23.0** contains v5.13.0-beta.1, which connected successfully to both native extensions in that package during testing. A standalone PI v2 project was also tested with MaaFramework 6.0.0. Extension protocols can vary between versions. Loading resources successfully does not prove that extensions can connect. Prefer the library bundled with the project.
 
 ```json
 {
-  "worker_python": "/opt/fw512/bin/python",
-  "media_python": "/opt/media/bin/python",
   "project": "/opt/MaaEnd",
   "framework_dir": "/opt/MaaEnd/maafw",
   "controller": "ADB",
@@ -142,9 +133,11 @@ Most projects can use the environment above. The extensions in **MaaEnd Linux v2
 }
 ```
 
-If worker_python or media_python is unset, the node uses python, then falls back to python3. Most projects can omit framework_dir. Enable trust_agents only after verifying the sources of the local package and its subprocesses. Allowed project programs reside in the project directory. Explicitly map interpreters to absolute paths in the node's local interpreters field, for example `{"python":"/opt/worker/bin/python"}`. Pre-tasks must be listed by name in allow_pretasks and selected in the task or preset.
+The runtime looks for the directory containing `libMaaFramework.so` in `framework_dir` first, then in `MAAFW_BINARY_PATH`. An invalid explicit path causes an immediate error. With `trust_agents` enabled, the runtime can also use the project's `maafw` directory. When upgrading an older node configured with only an absolute `worker_python` or `python` path, the node can reuse the library in that virtual environment's `lib/python*/site-packages/maa/bin` if it finds exactly one copy. It never invokes the interpreter. `media_python` is no longer used. For new deployments, specify `--framework` directly.
 
-MaaFramework selects ADB methods automatically by default. To require standard ADB capture and input, set `"adb_capture":"Encode"` and `"adb_input":"AdbShell"` on the node. Both fields use enum names from the installed MaaFramework Python bindings and are independent of MaaCore's maa_touch_mode.
+Verify the project's source before enabling `trust_agents`. Extension programs must reside in the project directory or at absolute paths listed in the node's `interpreters` mapping. Third-party projects with scripted extensions must still supply the appropriate interpreter. Pre-tasks must also be listed by name in `allow_pretasks` and selected in the task or preset.
+
+MaaFramework selects ADB methods automatically by default. To require standard ADB capture and input, set `"adb_capture":"Encode"` and `"adb_input":"AdbShell"` on the node. See the [controller mappings](../src/native/framework/controllers.rs) for other values. These settings are independent of MaaCore's maa_touch_mode.
 
 | Action | Example request |
 |---|---|
@@ -153,7 +146,7 @@ MaaFramework selects ADB methods automatically by default. To require standard A
 | Run a preset | `{"action":"start","engine":"maafw","preset":"QuickDaily"}` |
 | Task list | `{"action":"start","engine":"maafw","tasks":[{"name":"VisitFriends","option":{}}]}` |
 
-The node supports a common subset of [ProjectInterface v2](https://maafw.com/docs/3.3-ProjectInterfaceV2/), including JSONC, import, nested options, resource overlays, presets, and external Agents. Checkbox groups enforce min_count and max_count and merge selections in the order declared in cases. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Coverage of upstream extensions, option validation methods, and platform controllers is incomplete. Win32 binds to a local hwnd and requires separate verification on Windows.
+The node supports a common subset of [ProjectInterface v2](https://maafw.com/docs/3.3-ProjectInterfaceV2/), including JSONC, import, nested options, resource overlays, presets, and external Agents. Checkbox groups enforce min_count and max_count and merge selections in the order declared in cases. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Input validation uses Rust regular expressions and reports unsupported lookaround and backreferences as errors. Coverage of upstream extensions and platform controllers is incomplete. The current build targets Linux. Native Win32 support still needs porting and verification.
 
 Before saving a template, creating a schedule, or starting a task, the Agent checks the task list locally against the current PI manifest. This check runs without launching the game or extensions and cannot guarantee a successful run. The UI hides values for options marked `password:true` and currently rejects input for these fields. Sign in locally on the device. Keep passwords out of JSON, names, and ordinary parameters. Regular tasks, templates, and execution logs are stored in plaintext on the node.
 
@@ -172,8 +165,8 @@ When using the repository's test project, adjust the paths for your system. The 
 
 ```json
 {
-  "python": "/opt/media/bin/python",
   "project": "/path/to/maacloud/tests/fixture",
+  "framework_dir": "/opt/MaaFramework/bin",
   "controller": "Desktop",
   "backend": "rrwl",
   "socket": "/run/user/1000/rrwl-demo/control.sock",
@@ -194,7 +187,7 @@ For hardware rendering, start a build with EGL and linear DMA-BUF support from t
 RRWL_INSTANCE=play RRWL_LAYOUT=fullscreen RRWL_RENDER_NODE=/dev/dri/renderD128 \
   ./target/release/rrwl serve 1280 720
 # Terminal 2. Replace the example command with a local foreground application
-RRWL_INSTANCE=play scripts/with-xwayland.py vkcube --wsi xcb
+RRWL_INSTANCE=play ./target/release/rrwl run --xwayland -- vkcube --wsi xcb
 # Terminal 3. Check the renderer, window ID, and socket directory
 RRWL_INSTANCE=play ./target/release/rrwl read /output/info
 RRWL_INSTANCE=play ./target/release/rrwl ls /windows
@@ -205,7 +198,6 @@ The example below points classic MAA and video at the same window. Set socket an
 
 ```json
 {
-  "python": "/opt/worker/bin/python",
   "maa": "/opt/maa",
   "maa_backend": "rrwl",
   "video": "rrwl",
@@ -215,12 +207,12 @@ The example below points classic MAA and video at the same window. Set socket an
 }
 ```
 
-A rootful Xwayland instance occupies one rrwl window. Capture includes everything visible on that display, and input follows the display's focus and coordinates. Run only programs from the same trust group in each instance. If an application forwards its launch request to an existing desktop process, check the video first. The helper script exits with the foreground process. Verify the window ID again after restarting the display.
+A rootful Xwayland instance occupies one rrwl window. Capture includes everything visible on that display, and input follows the display's focus and coordinates. Run only programs from the same trust group in each instance. If an application forwards its launch request to an existing desktop process, check the video first. `rrwl run` exits with the foreground process. Verify the window ID again after restarting the display.
 
 ### Viewing and taking control
 
 Use a version of rrwl that supports `guard`. The input process opens a guard connection when it sends its first keyboard or mouse event. If it exits unexpectedly, the compositor releases the keys and mouse buttons held in that window. Operators should still avoid competing for the same seat. In the rrwl repository, run `scripts/check-web.py` to verify that Chrome runs as a Wayland client, repaints, and accepts input.
 
-Set video to rrwl, x11, or adb. X11 video is capped at 1280 pixels on the longer side. Input uses the original window dimensions. By default, allow_control is off. When control is enabled, the browser puts the user-confirmed run ID in the signed offer's stop_run_id field. The node stops that task and transfers control in one request. If the ID has changed, the node refuses to stop the task. If the subsequent handshake fails, the task does not resume automatically. Click the video to give it keyboard focus. Desktop windows support left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, the usual grace period still applies to other scheduled jobs that have fallen due. Each node accepts one video session at a time, for up to five minutes.
+Set video to rrwl, x11, or adb. Built-in str0m and OpenH264 handle media. The browser must support H.264. Video keeps its aspect ratio, with the longer side capped at 1280 pixels and the shorter side at 720, targeting up to 24 frames per second. Input uses the original window dimensions. By default, allow_control is off. When control is enabled, the browser puts the user-confirmed run ID in the signed offer's stop_run_id field. The node stops that task and transfers control in one request. If the ID has changed, the node refuses to stop the task. If the subsequent handshake fails, the task does not resume automatically. Click the video to give it keyboard focus. Desktop windows support left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, the usual grace period still applies to other scheduled jobs that have fallen due. Each node accepts one video session at a time, for up to five minutes.
 
 WebRTC uses only host candidates by default. You can set stun in local.json and set MAACLOUD_STUN separately when starting the UI. Use a trusted service's stun: URI. If a direct connection fails, video never falls back to a server relay. Connectivity across restrictive NATs is not guaranteed. TURN is currently unsupported. The coordinator has no media upload endpoint.
