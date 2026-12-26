@@ -36,6 +36,8 @@ export CHROME=/usr/bin/google-chrome-stable
 
 The adb test uses a temporary script to simulate a 720p device and checks the screenshot and tap commands issued by the real MaaFramework engine. With MAA_ROOT set, it also invokes a real MaaCore Custom task using the AwardCheckSkip no-op from the v6.17.5 resources. No Android device is required.
 
+To test unattended operation with real engines and a simulated device, run `MAA_ROOT=/opt/maa .venv/bin/python tests/hosted.py`. The same interpreter must be able to load MaaFramework, and the MAA installation must include the no-op above. The test uses the signed API to create two schedules due at the same time, stops the coordinator, and restarts the execution node. It then checks the temporary database and logs to verify that the tasks ran serially, each reported success, and the simulated device received the expected number of taps.
+
 The engines test checks that an isolated rrwl window is mapped, runs DirectHit and Click through MaaFramework, then forcibly terminates the test process to verify that rrwl automatically releases input. The browser test switches between two nodes and checks forms, multi-select limits, saving and appending templates, creating daily schedules, pausing and resuming them, skipping one run, and keeping schedules intact after their templates are deleted. It also checks logs, WebRTC video, held keys and their release on disconnect, simulated Android taps, and the layout at 390 pixels wide. A schedule comes due while another task is running so the test can verify that it cannot interrupt a takeover and that the pending job can run after disconnection.
 
 ## External projects
