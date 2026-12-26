@@ -172,26 +172,36 @@ def _pc_rules(cfg, job, version):
     return rules
 
 
-def _pc_work_status(resources, overlay, rules):
-    # The PC client renders this label a few pixels smaller. MaaCore uses
-    # the sort button to bring selected operators back onto the first page.
+def _pc_infrast_templates(resources, overlay, rules):
+    # At 100% the PC client still draws some labels smaller than the templates.
+    # Keep the installed image first and require a closer match for the variant.
     from PIL import Image
 
-    name = "InfrastOperListTabWorkStatusUnClicked"
-    original = resources / "resource/template/InfrastPic/Filter" / f"{name}.png"
-    if not original.is_file():
-        return
-    with Image.open(original) as image:
-        if image.size != (58, 19):
+    def variant(relative, expected, size, filename):
+        original = resources / "resource/template/InfrastPic" / relative
+        if not original.is_file():
             return
-        target = overlay / "resource/template/PcWorkStatus.png"
-        target.parent.mkdir(exist_ok=True)
-        image.resize((54, 18), Image.Resampling.BILINEAR).save(target)
-    rules[name] = {
-        "template": [original.name, target.name],
-        "templThreshold": [0.7, 0.9],
-        "roi": [638, 20, 136, 44],
-    }
+        with Image.open(original) as image:
+            if image.size != expected:
+                return
+            target = overlay / "resource/template" / filename
+            target.parent.mkdir(exist_ok=True)
+            image.resize(size, Image.Resampling.BILINEAR).save(target)
+        return [original.name, target.name]
+
+    name = "InfrastOperListTabWorkStatusUnClicked"
+    if images := variant(f"Filter/{name}.png", (58, 19), (54, 18), "PcWorkStatus.png"):
+        rules[name] = {
+            "template": images,
+            "templThreshold": [0.7, 0.9],
+            "roi": [638, 20, 136, 44],
+        }
+
+    # The production room loop silently skips a room if this heading is absent.
+    for room, expected, size in (("Mfg", (312, 41), (296, 39)), ("Trade", (311, 43), (292, 40))):
+        label = f"AddOperator{room}Aggressive"
+        if images := variant(f"AddOperator/{label}.png", expected, size, f"Pc{label}.png"):
+            rules[f"Infrast{label}"] = {"template": images, "templThreshold": [0.8, 0.9]}
 
 
 def _classic(cfg, job, stack):
@@ -234,7 +244,7 @@ def _classic(cfg, job, stack):
         overlay = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         (overlay / "resource").mkdir()
         if "InfrastDefault" in rules:
-            _pc_work_status(resources, overlay, rules)
+            _pc_infrast_templates(resources, overlay, rules)
         (overlay / "resource/tasks.json").write_text(json.dumps(rules), encoding="utf8")
         if not load(os.fsencode(overlay)):
             raise RuntimeError("Failed to load MaaCore PC recognition rules")

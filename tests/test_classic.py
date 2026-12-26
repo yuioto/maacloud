@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from workers.classic import _maa_event, _pc_fight_rules, _pc_rules, _pc_work_status, classic
+from workers.classic import _maa_event, _pc_fight_rules, _pc_infrast_templates, _pc_rules, classic
 
 
 def logged(code, payload):
@@ -118,14 +118,14 @@ class PcFightRules(unittest.TestCase):
             src = root / "resource/template/InfrastPic/Filter" / f"{name}.png"
             src.parent.mkdir(parents=True)
             rules = {}
-            _pc_work_status(root, overlay, rules)
+            _pc_infrast_templates(root, overlay, rules)
             self.assertFalse(rules)
             Image.new("RGB", (64, 22)).save(src)
-            _pc_work_status(root, overlay, rules)
+            _pc_infrast_templates(root, overlay, rules)
             self.assertFalse(rules)
             Image.new("RGB", (58, 19)).save(src)
             original = src.read_bytes()
-            _pc_work_status(root, overlay, rules)
+            _pc_infrast_templates(root, overlay, rules)
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(rules[name]["template"][0], src.name)
             self.assertEqual(rules[name]["templThreshold"], [0.7, 0.9])
