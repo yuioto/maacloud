@@ -1,0 +1,92 @@
+# Execution nodes and remote takeover
+
+At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. If you need Python 3.12, use an isolated environment and absolute paths. Keep real credentials, device addresses, and project resources out of the repository.
+
+## Classic MAA
+
+Install the full MaaCore directory for your system, including the native library, its adjacent shared library dependencies, and resource. This integration uses ctypes from the Python standard library and has no MaaFramework dependency. Authorize the Android device locally in advance and verify that it appears in `adb devices`. You can connect Redroid, Waydroid, and remote Android instances through an existing local ADB configuration.
+
+```json
+{
+  "python": "/usr/bin/python3",
+  "maa": "/opt/maa",
+  "adb": "/usr/bin/adb",
+  "serial": "127.0.0.1:5555",
+  "adb_config": "General",
+  "maa_tasks": ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award"]
+}
+```
+
+First check resources with `{"action":"start","engine":"inspect","target":"maa"}`. This operation only creates and releases an instance. The following example runs a real game task.
+
+```json
+{"action":"start","engine":"maa","tasks":[{"type":"Fight","params":{"stage":"1-7","times":1}}]}
+```
+
+The node restricts task types locally. Available parameters and stages depend on the [MAA integration API](https://docs.maa.plus/zh-cn/protocol/integration.html) and the local version. Grant control of the node only to people you trust.
+
+## MaaFramework and MaaEnd
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Most projects can use the environment above. The extensions in **MaaEnd Linux v2.23.0** require protocol 7. For testing, we created a separate Python environment, installed `maafw==5.12.3 numpy==2.5.5`, and pointed framework_dir to MaaEnd's bundled maafw directory (v5.13.0-beta.1). The default native libraries in standalone installations of maafw 5.13.1 and 6.0.0 use protocols 8 and 9 respectively. They can load resources successfully but cannot connect to these extensions. Match other versions to the corresponding distribution.
+
+```json
+{
+  "worker_python": "/opt/fw512/bin/python",
+  "media_python": "/opt/media/bin/python",
+  "project": "/opt/MaaEnd",
+  "framework_dir": "/opt/MaaEnd/maafw",
+  "controller": "ADB",
+  "resource": "官服",
+  "serial": "127.0.0.1:5555",
+  "adb": "/usr/bin/adb",
+  "trust_agents": true,
+  "cpu": true,
+  "language": "zh_cn"
+}
+```
+
+If worker_python or media_python is unset, the node uses python, then falls back to python3. Most projects can omit framework_dir. Enable trust_agents only after verifying the sources of the local package and its subprocesses. Allowed project programs reside in the project directory. Explicitly map interpreters to absolute paths in the node's local interpreters field, for example `{"python":"/opt/worker/bin/python"}`. Pre-tasks must be listed by name in allow_pretasks and selected in the task or preset.
+
+| Action | Example request |
+|---|---|
+| List locally available options | `{"action":"catalog"}` |
+| Check resources | `{"action":"start","engine":"inspect","target":"maafw"}` |
+| Run a preset | `{"action":"start","engine":"maafw","preset":"QuickDaily"}` |
+| Task list | `{"action":"start","engine":"maafw","tasks":[{"name":"VisitFriends","option":{}}]}` |
+
+The node supports a common subset of [ProjectInterface v2](https://github.com/MaaXYZ/MaaFramework/blob/main/docs/en_us/3.3-ProjectInterfaceV2.md), including JSONC, import, nested options, resource overlays, presets, and external Agents. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Coverage of upstream extensions, option validation methods, and platform controllers is incomplete. Win32 binds to a local hwnd and requires separate verification on Windows.
+
+## rrwl and browsers
+
+```sh
+RRWL_INSTANCE=demo RRWL_LAYOUT=fullscreen rrwl serve 1280 720
+# Start a software-rendered Wayland application in another terminal as the same user
+WAYLAND_DISPLAY=wayland-rrwl-demo GDK_BACKEND=wayland GSK_RENDERER=cairo zenity --info --text=Demo
+RRWL_INSTANCE=demo rrwl watch
+```
+
+When using the repository's test project, adjust the paths for your system. The test clicks only in the upper-left corner of the isolated test window.
+
+```json
+{
+  "python": "/opt/media/bin/python",
+  "project": "/path/to/maacloud/tests/fixture",
+  "controller": "Desktop",
+  "backend": "rrwl",
+  "socket": "/run/user/1000/rrwl-demo/control.sock",
+  "window": 1,
+  "video": "rrwl",
+  "allow_control": true
+}
+```
+
+With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl supports only wl_shm clients, so some games that require a GPU cannot run directly on it. A browser using software rendering can connect as a regular Wayland application. The platform does not automatically start containers or browsers or sign in to games.
+
+Set video to rrwl or adb. By default, allow_control is off. When enabled, authorized users can take control after stopping automation. Click the video to give it keyboard focus. rrwl supports left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, restart the task manually. Each node accepts one video session at a time, for up to five minutes.
+
+WebRTC uses only host candidates by default. You can set stun in local.json and set MAACLOUD_STUN separately when starting the UI. Use a trusted service's stun: URI. If a direct connection fails, video never falls back to a server relay. Connectivity across restrictive NATs is not guaranteed. TURN is currently unsupported. The coordinator has no media upload endpoint.
