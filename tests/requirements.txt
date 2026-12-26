@@ -1,3 +1,0 @@
-# Development only. The agent and both engines run without a Python runtime.
-python-xlib==0.33; sys_platform == "linux"
-playwright==1.66.1
