@@ -215,6 +215,7 @@ mod tests {
     }
 }
 pub mod agent;
+pub mod fleet;
 pub mod http;
 pub mod identity;
 pub mod mcp;
