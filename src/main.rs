@@ -1,3 +1,4 @@
+mod setup;
 use anyhow::{Result, bail};
 use maacloud::{
     agent,
@@ -16,7 +17,9 @@ fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let a = args.iter().map(String::as_str).collect::<Vec<_>>();
     match a.as_slice() {
-        [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
+        [] | ["help" | "--help" | "-h"] => println!("{HELP}\n{}", setup::USAGE),
+        ["setup"] | ["setup", "--help" | "-h"] => println!("{}", setup::USAGE),
+        ["setup", root, node, options @ ..] => setup::run(Path::new(root), node, options)?,
         ["standalone"] => maacloud::http::standalone(Path::new("state"), 8787)?,
         ["standalone", root] => maacloud::http::standalone(Path::new(root), 8787)?,
         ["standalone", root, port] => maacloud::http::standalone(Path::new(root), port.parse()?)?,
