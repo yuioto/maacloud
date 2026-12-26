@@ -172,7 +172,7 @@ impl Runner {
                     .prepare("SELECT * FROM runs ORDER BY rowid DESC LIMIT 30")?;
                 let rows=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"engine":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"started":r.get::<_,i64>(3)?,"ended":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok(
-                    json!({"runs":rows,"busy":self.busy(),"maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string()}),
+                    json!({"plans":self.schedule(&json!({"action":"plans"}))?,"runs":rows,"busy":self.busy(),"maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string()}),
                 )
             }
             "log" => {
