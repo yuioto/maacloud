@@ -1,1 +1,6 @@
 /target
+/state
+*.sqlite*
+*.secret.json
+__pycache__/
+.venv/
