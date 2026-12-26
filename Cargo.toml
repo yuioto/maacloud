@@ -34,3 +34,6 @@ maa-framework = { version = "2.0.0", features = ["dynamic"] }
 str0m = "0.26"
 openh264 = "0.9.10"
 if-addrs = "0.14"
+
+[dev-dependencies]
+flate2 = "1"
