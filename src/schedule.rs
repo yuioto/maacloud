@@ -15,11 +15,17 @@ impl Runner {
                 let job = &req["job"];
                 self.validate_job(job)?;
                 let first = req["first"].as_i64().unwrap_or(0);
-                let every = req["every"].as_i64().unwrap_or(0);
-                let count = req["count"].as_i64().unwrap_or(1);
+                let seconds = |key: &str, default: i64| match req.get(key) {
+                    Some(v) => v.as_i64().ok_or_else(|| anyhow::anyhow!("invalid {key}")),
+                    None => Ok(default),
+                };
+                let every = seconds("every", 0)?;
+                let count = seconds("count", 1)?;
+                let grace = seconds("grace", 60)?;
                 let now = now()? as i64;
                 ensure!(
                     (1..=365).contains(&count)
+                        && (0..=86400).contains(&grace)
                         && (now..=now + 366 * 86400).contains(&first)
                         && (0..=366 * 86400).contains(&every)
                         && (count == 1 || every >= 60)
@@ -28,10 +34,29 @@ impl Runner {
                 );
                 let id = encode(random::<16>()?);
                 db.execute(
-                    "INSERT INTO schedules(id,next,every,remaining,job,label) VALUES(?,?,?,?,?,?)",
-                    params![id, first, every, count, job.to_string(), job_label(job)],
+                    "INSERT INTO schedules(id,next,every,remaining,job,label,grace) VALUES(?,?,?,?,?,?,?)",
+                    params![id, first, every, count, job.to_string(), job_label(job),grace],
                 )?;
                 Ok(json!({"id":id}))
+            }
+            "pause" | "resume" => {
+                let id = field(req, "id")?;
+                let paused = req["action"] == "pause";
+                let (next, every, remaining, was_paused): (i64, i64, i64, bool) = db.query_row(
+                    "SELECT next,every,remaining,paused FROM schedules WHERE id=? AND remaining>0",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )?;
+                let time = now()? as i64;
+                // Never replay the slots intentionally suspended by the operator.
+                let skip = if was_paused && !paused && next <= time {
+                    elapsed_slots(next, every, time).min(remaining)
+                } else {
+                    0
+                };
+                db.execute("UPDATE schedules SET paused=?1,remaining=remaining-?2,next=next+every*?2 WHERE id=?3",
+                    params![paused,skip,id])?;
+                Ok(json!({"paused":paused,"skipped":skip}))
             }
             "unschedule" => {
                 db.execute("DELETE FROM schedules WHERE id=?", [field(req, "id")?])?;
@@ -39,7 +64,7 @@ impl Runner {
             }
             _ => {
                 let mut q = db.prepare(
-                    "SELECT id,next,every,remaining,last,label FROM schedules
+                    "SELECT id,next,every,remaining,last,label,paused,grace FROM schedules
                      ORDER BY remaining>0 DESC, CASE WHEN remaining>0 THEN next ELSE -next END LIMIT 100",
                 )?;
                 let rows = q
@@ -50,7 +75,9 @@ impl Runner {
                             "every":r.get::<_,i64>(2)?,
                             "remaining":r.get::<_,i64>(3)?,
                             "last":r.get::<_,Option<String>>(4)?,
-                            "label":r.get::<_,Option<String>>(5)?
+                            "label":r.get::<_,Option<String>>(5)?,
+                            "paused":r.get::<_,bool>(6)?,
+                            "grace":r.get::<_,i64>(7)?
                         }))
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -59,16 +86,18 @@ impl Runner {
         }
     }
     pub fn due(&mut self) -> Result<()> {
+        self.due_at(now()? as i64)
+    }
+    fn due_at(&mut self, time: i64) -> Result<()> {
         self.tick()?;
         if self.busy() {
             return Ok(());
         }
-        let time = now()? as i64;
         let row = self
             .db
             .query_row(
-                "SELECT id,job,next,every FROM schedules
-             WHERE remaining>0 AND next<=? ORDER BY next LIMIT 1",
+                "SELECT id,job,next,every,remaining,grace FROM schedules
+                 WHERE remaining>0 AND paused=0 AND next<=? ORDER BY next LIMIT 1",
                 [time],
                 |r| {
                     Ok((
@@ -76,22 +105,21 @@ impl Runner {
                         r.get::<_, String>(1)?,
                         r.get::<_, i64>(2)?,
                         r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
                     ))
                 },
             )
             .optional()?;
-        if let Some((id, data, next, every)) = row {
-            let slots = if every == 0 {
-                1
-            } else {
-                1 + (time - next) / every
-            };
+        if let Some((id, data, next, every, remaining, grace)) = row {
+            let slots = elapsed_slots(next, every, time);
+            let latest = next + (slots - 1) * every;
             self.db.execute(
                 "UPDATE schedules SET remaining=max(0,remaining-?1),
                  next=next+every*?1,last='claimed' WHERE id=?2",
-                params![slots, id],
+                params![slots.min(remaining), id],
             )?;
-            let outcome = if slots > 1 || time - next > 60 {
+            let outcome = if slots > remaining || time - latest > grace {
                 "missed".into()
             } else {
                 match self.execute(&serde_json::from_str(&data)?) {
@@ -103,5 +131,13 @@ impl Runner {
                 .execute("UPDATE schedules SET last=? WHERE id=?", [outcome, id])?;
         }
         Ok(())
+    }
+}
+
+fn elapsed_slots(next: i64, every: i64, time: i64) -> i64 {
+    if every == 0 {
+        1
+    } else {
+        1 + (time - next) / every
     }
 }

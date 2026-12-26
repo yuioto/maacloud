@@ -183,7 +183,7 @@ impl Runner {
         }
         let db = rusqlite::Connection::open(dir.join("jobs.sqlite"))?;
         let version: i64 = db.query_one("PRAGMA user_version", [], |row| row.get(0))?;
-        ensure!(version <= 1, "jobs database needs a newer agent");
+        ensure!(version <= 2, "jobs database needs a newer agent");
         db.execute_batch("PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,next INTEGER,every INTEGER,remaining INTEGER,job TEXT,last TEXT);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);")?;
@@ -196,7 +196,23 @@ impl Runner {
                 COMMIT;",
             )?;
         }
-        db.execute("UPDATE runs SET state='unknown' WHERE state='running'", [])?;
+        if version < 2 {
+            db.execute_batch(
+                "BEGIN IMMEDIATE;
+                ALTER TABLE schedules ADD COLUMN paused INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE schedules ADD COLUMN grace INTEGER NOT NULL DEFAULT 60;
+                PRAGMA user_version=2;
+                COMMIT;",
+            )?;
+        }
+        // An interrupted run might already have changed the game state.
+        db.execute_batch(
+            "BEGIN IMMEDIATE;
+            UPDATE schedules SET paused=1 WHERE remaining>0 AND
+               (last='claimed' OR last IN (SELECT id FROM runs WHERE state='running'));
+            UPDATE runs SET state='unknown' WHERE state='running';
+            COMMIT;",
+        )?;
         Ok(Self {
             dir: dir.canonicalize()?,
             cfg,
@@ -227,10 +243,18 @@ impl Runner {
     }
     fn finish(&mut self, state: &str) -> Result<()> {
         if let Some(w) = &self.running {
-            self.db.execute(
+            let tx = self.db.transaction()?;
+            tx.execute(
                 "UPDATE runs SET state=?,ended=unixepoch() WHERE id=?",
                 [state, &w.id],
             )?;
+            if state == "timed_out" {
+                tx.execute(
+                    "UPDATE schedules SET paused=1 WHERE last=? AND remaining>0",
+                    [&w.id],
+                )?;
+            }
+            tx.commit()?;
         }
         self.running = None;
         self.deadline = None;
@@ -357,7 +381,7 @@ impl Runner {
         self.tick()?;
         match field(req, "action")? {
             "offer" | "disconnect" => self.session(req),
-            "schedule" | "unschedule" | "plans" => self.schedule(req),
+            "schedule" | "unschedule" | "plans" | "pause" | "resume" => self.schedule(req),
             "catalog" => self.catalog(),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
