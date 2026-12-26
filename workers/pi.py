@@ -121,6 +121,27 @@ def keycode(key, backend):
     return table[key]
 
 
+def use_win32_vk(ctrl):
+    kind = ctrl["type"]
+    return (
+        kind in ("WlRoots", "Linux") and ctrl.get(kind.lower(), {}).get("use_win32_vk_code") is True
+    )
+
+
+def rrwl_keymap(ctrl):
+    """Convert both fixed pipeline keys and PI hotkeys at the input boundary."""
+    if not use_win32_vk(ctrl):
+        return None
+    keys = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    keys.extend(f"F{i}" for i in range(1, 13))
+    keys.extend(("ESC", "CTRL", "SHIFT", "ALT", "SPACE", "ENTER"))
+    mapping = {keycode(k, "Win32"): keycode(k, "Linux") for k in keys}
+    # VK_LSHIFT..VK_RMENU, Backspace, Tab and the four arrow keys.
+    mapping.update(enumerate((42, 54, 29, 97, 56, 100), 0xA0))
+    mapping.update({0x08: 14, 0x09: 15, 0x25: 105, 0x26: 103, 0x27: 106, 0x28: 108})
+    return mapping
+
+
 def interpolate(obj, fields):
     if isinstance(obj, dict):
         return {k: interpolate(v, fields) for k, v in obj.items()}
@@ -128,9 +149,15 @@ def interpolate(obj, fields):
         return [interpolate(v, fields) for v in obj]
     if not isinstance(obj, str):
         return obj
-    short = re.fullmatch(r"\{([^{}]+)\}\.(primary|modifiers\[\d+\])", obj)
+    component = r"\.(primary|modifier\d+|modifiers\[\d+\])"
+    short = re.fullmatch(r"\{([^{}]+)\}" + component, obj) or re.fullmatch(
+        r"\{([^{}]+)" + component + r"\}", obj
+    )
     if short:
-        return fields[f"{short[1]}.{short[2]}"]
+        key = f"{short[1]}.{short[2]}"
+        if key not in fields:
+            raise ValueError(f"missing hotkey component {key}")
+        return fields[key]
     if obj.startswith("{") and obj.endswith("}") and obj[1:-1] in fields:
         return fields[obj[1:-1]]
     return re.sub(r"\{([^{}]+)\}", lambda m: str(fields.get(m[1], m[0])), obj)
@@ -163,9 +190,11 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
                 if spec.get("verify") and not re.fullmatch(spec["verify"], text):
                     raise ValueError(f"invalid input {name}")
                 if kind == "hotkey":
-                    codes = [keycode(k, ctrl["type"]) for k in text.split("+")]
+                    backend = "Win32" if use_win32_vk(ctrl) else ctrl["type"]
+                    codes = [keycode(k, backend) for k in text.split("+")]
                     fields[name] = fields[name + ".primary"] = codes[-1]
                     for i, code in enumerate(codes[:-1]):
+                        fields[f"{name}.modifier{i + 1}"] = code
                         fields[f"{name}.modifiers[{i}]"] = code
                 else:
                     cast = {

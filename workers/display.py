@@ -139,8 +139,15 @@ class Display:
             self.guard = None
 
 
-def rrwl_controller(display):
+def rrwl_controller(display, keymap=None):
     from maa.controller import CustomController
+
+    def send_key(code, down):
+        if keymap is not None:
+            code = keymap.get(code)
+            if code is None:
+                return False
+        return display.press("key", code, down)
 
     class RRWL(CustomController):
         def connect(self):
@@ -176,10 +183,10 @@ def rrwl_controller(display):
             return True
 
         def key_down(self, code):
-            return display.press("key", code, True)
+            return send_key(code, True)
 
         def key_up(self, code):
-            return display.press("key", code, False)
+            return send_key(code, False)
 
         def click_key(self, code):
             return self.key_down(code) and self.key_up(code)
