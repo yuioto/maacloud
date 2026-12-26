@@ -120,9 +120,15 @@ def framework(cfg, job):
         device = rrwl_controller(display)
     elif ctrl["type"] == "Adb":
         from maa.controller import AdbController
+        from maa.define import MaaAdbInputMethodEnum as AdbInput
+        from maa.define import MaaAdbScreencapMethodEnum as AdbCapture
 
         device = AdbController(
-            cfg.get("adb", "adb"), cfg["serial"], config=cfg.get("device_config")
+            cfg.get("adb", "adb"),
+            cfg["serial"],
+            screencap_methods=AdbCapture[cfg.get("adb_capture", "Default")],
+            input_methods=AdbInput[cfg.get("adb_input", "Default")],
+            config=cfg.get("device_config"),
         )
     elif ctrl["type"] == "Win32":
         from maa.controller import Win32Controller
