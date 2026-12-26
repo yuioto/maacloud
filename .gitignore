@@ -1,6 +1,9 @@
-/target
-/state
+/target/
+/state/
 *.sqlite*
 *.secret.json
+*.log
+**/local.json
 __pycache__/
 .venv/
+.ruff_cache/
