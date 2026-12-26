@@ -13,8 +13,10 @@ MaaCloud uses one Rust crate and one executable. For a distributed deployment, c
 | src/ui.rs, web/ | Trusted local signing service and embedded web UI |
 | src/media.rs, workers/media.py | Session authorization, WebRTC, and input from the client |
 | workers/classic.py | Classic MaaCore C API |
+| workers/playtools.py, viewport.py | In-process MaaCore desktop controller, image scaling, and click coordinate conversion |
 | workers/pi.py, catalog.py, framework.py | PI v2 parsing, form data, and MaaFW calls |
 | workers/display.py | rrwl screen capture, input, and cleanup on disconnect |
+| workers/x11.py | Locating one X11 or XWayland window from local settings, capturing frames, and directing input to that window |
 | tests/ | Rust unit tests, protocol tests, and acceptance tests with real processes and browsers |
 
 ## Persistence

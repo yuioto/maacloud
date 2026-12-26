@@ -34,6 +34,30 @@ The console shows only the task types allowed by the node. Sanity farming defaul
 
 The default maa_touch_mode is adb. Depending on the device, you can switch to minitouch, maatouch, or MaaFwAdb. These alternatives may need to write helper programs to the device. Enable them only as needed.
 
+## Linux windows
+
+Start the game locally on the node first. For X11 or XWayland, the Agent must share a trusted X session with the game and have access to DISPLAY and its authorization file. Install the system libxcb package and install the packages in requirements.txt in the Python 3.12 environments used for tasks and media. Run `xprop _NET_WM_NAME WM_CLASS _NET_WM_PID`, click the target, and verify its full title. The following example enables only window inspection and viewing.
+
+```json
+{
+  "python": "/opt/worker/bin/python",
+  "maa": "/opt/maa",
+  "maa_backend": "x11",
+  "x11": {"title": "Replace with the full window title", "input": false},
+  "wait_ready_seconds": 20,
+  "video": "x11",
+  "allow_control": false
+}
+```
+
+1. In the console, open “Inspect resources or devices” and select “MaaCore · Window capture (read-only).” The corresponding request is `{"action":"start","engine":"inspect","target":"maa_window"}`. It connects to MaaCore and reads one frame without queuing any tasks. Then use “Watch” to verify the target and what it displays.
+2. If multiple windows share the same title, add class, pid, or id to x11 to narrow the match. The last two are integers and may change after a restart. The node refuses to act unless it can identify a single visible window. The session pins the window and stops using it if its size, title, class, or process ID changes. Remote requests cannot supply window selectors.
+3. After verification, set `"input":true` on the node to allow window tasks. Browser takeover also requires `"allow_control":true`. Restart the Agent after editing local.json. The node sends events directly to the window without moving the host pointer or changing focus. Some applications ignore these events. A dedicated display session is safer because X11 clients supply their own titles and PIDs, which cannot authenticate them.
+
+Classic MAA uses ADB by default. If you set maa_backend to x11 or rrwl, use a local MaaCore build that supports [PlayTools v3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/src/MaaCore/Controller/PlayToolsController.cpp). Version v6.17.5 has been verified. On Linux, the adapter uses an ephemeral loopback port and checks /proc/self/fd to confirm that the connection belongs to the current process. Window mode requires no serial. Set `"start_game_enabled":false` in StartUp. The adapter fits the window image into 1280×720 without stretching, fills unused space with black, maps touch coordinates back to the original image, and rejects touches in the padding. Prefer a 16:9 game window. At other aspect ratios, the game's interface may fall outside the recognition regions defined by MAA resources.
+
+For rrwl, switch to `"maa_backend":"rrwl","video":"rrwl"` and identify the window with socket and window as described below. For PI v2, set `"backend":"x11"` or `"backend":"rrwl"` separately, using the same window and the project's controller and resource. X11 mode supports Custom, Linux, WlRoots, and Win32 desktop controllers. It provides frame capture, single-touch taps and drags, and common keys. Text input and application lifecycle management are unavailable.
+
 ## MaaFramework and MaaEnd
 
 ```sh
@@ -104,6 +128,6 @@ With backend set to rrwl, a custom controller captures the window and injects in
 
 Use a version of rrwl that supports `guard`. The input process opens a guard connection when it sends its first keyboard or mouse event. If it exits unexpectedly, the compositor releases the keys and mouse buttons held in that window. Operators should still avoid competing for the same seat. In the rrwl repository, run `scripts/check-web.py` to verify that Chrome runs as a Wayland client, repaints, and accepts input.
 
-Set video to rrwl or adb. By default, allow_control is off. When control is enabled, the browser puts the user-confirmed run ID in the signed offer's stop_run_id field. The node stops that task and transfers control in one request. If the ID has changed, the node refuses to stop the task. If the subsequent handshake fails, the task does not resume automatically. Click the video to give it keyboard focus. rrwl supports left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, the usual grace period still applies to other scheduled jobs that have fallen due. Each node accepts one video session at a time, for up to five minutes.
+Set video to rrwl, x11, or adb. X11 video is capped at 1280 pixels on the longer side. Input uses the original window dimensions. By default, allow_control is off. When control is enabled, the browser puts the user-confirmed run ID in the signed offer's stop_run_id field. The node stops that task and transfers control in one request. If the ID has changed, the node refuses to stop the task. If the subsequent handshake fails, the task does not resume automatically. Click the video to give it keyboard focus. Desktop windows support left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, the usual grace period still applies to other scheduled jobs that have fallen due. Each node accepts one video session at a time, for up to five minutes.
 
 WebRTC uses only host candidates by default. You can set stun in local.json and set MAACLOUD_STUN separately when starting the UI. Use a trusted service's stun: URI. If a direct connection fails, video never falls back to a server relay. Connectivity across restrictive NATs is not guaranteed. TURN is currently unsupported. The coordinator has no media upload endpoint.
