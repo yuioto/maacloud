@@ -99,7 +99,7 @@ fn visual_handoff_is_bound_to_fresh_pixels_and_one_approved_target() -> Result<(
     Ok(())
 }
 
-fn model_handoff(local: bool) -> Result<()> {
+fn model_handoff(local: bool, observe_only: bool) -> Result<()> {
     use super::service::{Process, exe, until};
     use anyhow::Context;
     use std::{process::Command, time::Duration};
@@ -118,6 +118,9 @@ fn model_handoff(local: bool) -> Result<()> {
         .to_string(),
     )?;
     let mut cfg = configure(&node.local, &[role])?;
+    if observe_only {
+        cfg["recovery"]["buttons"] = json!({});
+    }
     if local {
         cfg["local_model"] = json!(model);
     } else {
@@ -154,10 +157,24 @@ fn model_handoff(local: bool) -> Result<()> {
     let body: Value = serde_json::from_reader(req.as_reader())?;
     let content = &body["messages"][1]["content"];
     let description: Value = serde_json::from_str(content[0]["text"].as_str().unwrap())?;
+    let mut choices = vec![
+        "review",
+        "review_network",
+        "review_login",
+        "review_update",
+        "review_maintenance",
+        "review_dialog",
+    ];
+    let decision = if observe_only {
+        "review_network"
+    } else {
+        choices.push("tap_dismiss");
+        "tap_dismiss"
+    };
     assert_eq!(
         description,
         json!({"engine":"maafw","phase":"pipeline","kind":"failed",
-        "buttons":{"dismiss":[70,40]},"size":[280,200],"choices":["review","tap_dismiss"]})
+        "buttons":cfg["recovery"]["buttons"],"size":[280,200],"choices":choices})
     );
     assert!(
         content[1]["image_url"]["url"]
@@ -176,10 +193,10 @@ fn model_handoff(local: bool) -> Result<()> {
             spec["schema"]["properties"]["decision"]["enum"],
             description["choices"]
         );
-        json!({"decision":"tap_dismiss"}).to_string()
+        json!({"decision":decision}).to_string()
     } else {
         assert!(body.get("response_format").is_none());
-        "tap_dismiss".to_owned()
+        decision.to_owned()
     };
     req.respond(Response::from_string(
         json!({"choices":[{"finish_reason":"stop","message":{"content":reply}}]}).to_string(),
@@ -195,8 +212,15 @@ fn model_handoff(local: bool) -> Result<()> {
     }
     let incident = node.status()?["incidents"][0].take();
     assert_eq!(incident["actor"], role);
-    assert_eq!(incident["decision"], "recover");
-    assert_eq!(incident["outcome"], "verified");
+    if observe_only {
+        assert_eq!(incident["decision"], "review_network");
+        assert!(incident["outcome"].is_null());
+        assert!(node.local.join("after.png").exists());
+        assert!(!fs::read_to_string(node.local.join("commands"))?.contains("shell input"));
+    } else {
+        assert_eq!(incident["decision"], "recover");
+        assert_eq!(incident["outcome"], "verified");
+    }
     assert_eq!(incident["observations"], 1);
     assert!(server.try_recv()?.is_none());
     Ok(())
@@ -205,13 +229,19 @@ fn model_handoff(local: bool) -> Result<()> {
 #[test]
 #[ignore = "requires a loopback model fixture, fake ADB and installed MaaFramework"]
 fn control_plane_can_recover_an_opted_in_crop() -> Result<()> {
-    model_handoff(false)
+    model_handoff(false, false)
+}
+
+#[test]
+#[ignore = "requires a loopback model fixture, fake ADB and installed MaaFramework"]
+fn model_can_flag_a_suspected_cause_with_no_input_permission() -> Result<()> {
+    model_handoff(false, true)
 }
 
 #[test]
 #[ignore = "requires a loopback model fixture, fake ADB and installed MaaFramework"]
 fn local_recovery_works_during_a_relay_outage() -> Result<()> {
-    model_handoff(true)
+    model_handoff(true, false)
 }
 
 #[test]
@@ -312,6 +342,7 @@ fn mcp_delivers_cropped_images_and_a_reconcilable_one_shot_result() -> Result<()
         Ok(png)
     };
     let before = call("observe", json!({"id":id}))?;
+    assert!(before["structuredContent"].get("reviews").is_none());
     let tap = json!({"id":id,"frame":before["structuredContent"]["frame"],"button":"dismiss"});
     let result = call("recover", tap.clone())?;
     assert_ne!(image(&before)?, image(&result)?);
