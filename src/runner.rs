@@ -132,8 +132,16 @@ impl Runner {
                     matches!(engine, "mock" | "maa" | "maafw" | "inspect"),
                     "unknown engine"
                 );
-                let worker =
-                    Worker::launch(&self.dir, include_str!("../workers/run.py"), &self.cfg, req)?;
+                let worker = Worker::launch(
+                    &self.dir,
+                    concat!(
+                        include_str!("../workers/classic.py"),
+                        "\n",
+                        include_str!("../workers/run.py")
+                    ),
+                    &self.cfg,
+                    req,
+                )?;
                 self.db.execute(
                     "INSERT INTO runs VALUES(?,?,'running',unixepoch(),NULL)",
                     [&worker.id, engine],

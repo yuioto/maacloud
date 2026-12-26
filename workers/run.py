@@ -12,5 +12,7 @@ if job["engine"] == "mock":
     print("started", message["id"])
     time.sleep(duration)
     print("finished")
+elif job["engine"] == "maa" or (job["engine"] == "inspect" and job.get("target") == "maa"):
+    classic(local, job)
 else:
     raise ValueError("engine unavailable")
