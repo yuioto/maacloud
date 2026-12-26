@@ -67,6 +67,25 @@ class ClassicEvents(unittest.TestCase):
             data["current_sanity"] = value
             self.assertEqual(logged(20003, event), [])
 
+    def test_selected_steps_report_observations_without_claiming_rewards(self):
+        for chain, task, label in (
+            ("Fight", "CloudChecked", "detected the Auto-Deploy check mark"),
+            ("Mall", "StartToVisit", "clicked Visit Friends"),
+            ("Mall", "CollectCredit", "clicked Collect Credit"),
+            ("Award", "WeeklyTask", "clicked Weekly Missions"),
+            ("Award", "ReceiveAward", "clicked Collect All"),
+        ):
+            data = dict(task=task, name="PRIVATE")
+            event = dict(taskchain=chain, subtask="ProcessTask", details=data)
+            self.assertEqual(logged(20001, event), [])
+            self.assertEqual(logged(20002, event), [f"MaaCore {chain} {label}"])
+            event["taskchain"] = "Custom"
+            self.assertEqual(logged(20002, event), [])
+            event["taskchain"] = chain
+            for unknown in ("PRIVATE", [], None):
+                data["task"] = unknown
+                self.assertEqual(logged(20002, event), [])
+
     def test_only_matching_infrastructure_steps(self):
         event = {
             "taskchain": "Infrast",

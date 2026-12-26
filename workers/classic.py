@@ -22,6 +22,19 @@ _MAA_CHAINS = frozenset(
 )
 _MAA_STATES = {10000: "failed", 10001: "started", 10002: "completed", 10004: "stopped"}
 _MAA_FACILITIES = "Mfg Trade Power Control Reception Office Dorm Processing Training".split()
+_MAA_STEPS = {
+    ("Fight", "CloudEnable"): "clicked Auto-Deploy",
+    ("Fight", "CloudChecked"): "detected the Auto-Deploy check mark",
+    ("Fight", "UsePrts-AnnihilationSuccess"): "detected the Annihilation skip indicator",
+    ("Fight", "CloudConfirm"): "clicked Confirm to use the proxy ticket",
+    ("Fight", "StoneConfirm"): "completed the Originium confirmation step",
+    ("Mall", "StartToVisit"): "clicked Visit Friends",
+    ("Mall", "VisitLimited"): "detected the visit limit message",
+    ("Mall", "CollectCredit"): "clicked Collect Credit",
+    ("Award", "DailyTask"): "clicked Daily Missions",
+    ("Award", "WeeklyTask"): "clicked Weekly Missions",
+    ("Award", "ReceiveAward"): "clicked Collect All",
+}
 
 
 def _maa_event(code, raw, pending_rooms=None):
@@ -67,10 +80,11 @@ def _maa_event(code, raw, pending_rooms=None):
             if task in ("FightMissionFailed", "FightMissionFailedAndStop"):
                 print("MaaCore Fight Battle failed")
                 return "Battle failed. Check Auto-Deploy and the battle log"
-            if code == 20002 and task == "StoneConfirm":
-                print("MaaCore Fight completed the Originium confirmation step")
         if code != 20002:
             return
+        if sub == "ProcessTask" and isinstance(task, str):
+            if label := _MAA_STEPS.get((chain, task)):
+                print("MaaCore", chain, label)
         facility = data.get("facility")
         if chain == "Infrast" and facility in _MAA_FACILITIES and sub == f"Infrast{facility}Task":
             print("MaaCore Infrast", facility, "completed the facility step")
