@@ -2,6 +2,12 @@
 
 At startup, the Agent loads local.json from the node's working directory. No device is bound by default. Mock tasks can run immediately. If you need Python 3.12, use an isolated environment and absolute paths. Keep real credentials, device addresses, and project resources out of the repository.
 
+## Wait for the device after boot
+
+Optionally set `"wait_ready_seconds":90` on the node. Before starting a real task, the node waits for the bound Android device to finish booting or the specified rrwl window to be mapped. The range is 0–600 seconds. The default of 0 skips the wait. The wait counts toward the task timeout. Allow enough time for engine loading and execution as well. If the device stays unavailable, the node ends this run without switching devices or repeating any game actions already performed.
+
+Under “Inspect resources or devices,” you can select a configured device individually. The corresponding commands are `{"action":"start","engine":"inspect","target":"adb"}` and `{"action":"start","engine":"inspect","target":"rrwl"}`. A standalone check allows five seconds by default if no wait is configured. Device checks read only the boot flag or window state. They do not check the game account, device lock state, or login status. The [ADB documentation](https://developer.android.com/tools/adb) explains that the system may still be booting after a device connects, so the check uses [Android's sys.boot_completed flag](https://android.googlesource.com/platform/system/core/+/refs/heads/main/rootdir/init.rc). If the device does not expose this property, you can keep the default setting.
+
 ## Classic MAA
 
 Install the full MaaCore directory for your system, including the native library, its adjacent shared library dependencies, and resource. This integration uses ctypes from the Python standard library and has no MaaFramework dependency. Authorize the Android device locally in advance and verify that it appears in `adb devices`. You can connect Redroid, Waydroid, and remote Android instances through an existing local ADB configuration.
@@ -18,7 +24,7 @@ Install the full MaaCore directory for your system, including the native library
 }
 ```
 
-First check resources with `{"action":"start","engine":"inspect","target":"maa"}`. This operation only creates and releases an instance. The following example runs a real game task.
+First check resources with `{"action":"start","engine":"inspect","target":"maa"}`. This operation only creates and releases an instance. The following task runs 1-7 once.
 
 ```json
 {"action":"start","engine":"maa","tasks":[{"type":"Fight","params":{"stage":"1-7","times":1}}]}
@@ -64,7 +70,7 @@ MaaFramework selects ADB methods automatically by default. To require standard A
 | Run a preset | `{"action":"start","engine":"maafw","preset":"QuickDaily"}` |
 | Task list | `{"action":"start","engine":"maafw","tasks":[{"name":"VisitFriends","option":{}}]}` |
 
-The node supports a common subset of [ProjectInterface v2](https://github.com/MaaXYZ/MaaFramework/blob/main/docs/en_us/3.3-ProjectInterfaceV2.md), including JSONC, import, nested options, resource overlays, presets, and external Agents. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Coverage of upstream extensions, option validation methods, and platform controllers is incomplete. Win32 binds to a local hwnd and requires separate verification on Windows.
+The node supports a common subset of [ProjectInterface v2](https://maafw.com/docs/3.3-ProjectInterfaceV2/), including JSONC, import, nested options, resource overlays, presets, and external Agents. Checkbox groups enforce min_count and max_count and merge selections in the order declared in cases. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Coverage of upstream extensions, option validation methods, and platform controllers is incomplete. Win32 binds to a local hwnd and requires separate verification on Windows.
 
 ## rrwl and browsers
 
