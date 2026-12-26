@@ -70,6 +70,20 @@ class ClassicEvents(unittest.TestCase):
         event["details"]["facility"] = "PRIVATE"
         self.assertEqual(logged(20002, event), [])
 
+    def test_shift_progress_redacts_staff_and_distinguishes_entry_from_confirmation(self):
+        event = dict(
+            taskchain="Infrast",
+            subtask="InfrastPowerTask",
+            what="EnterFacility",
+            details={"facility": "Power", "index": 2, "operators": ["PRIVATE"]},
+        )
+        self.assertEqual(logged(20003, event), ["MaaCore Infrast Power 3 entered the facility"])
+        event["what"] = "InfrastConfirmButton"
+        self.assertEqual(logged(20003, event), ["MaaCore Infrast Power 3 completed the shift confirmation step"])
+        for index in (True, -1, 10000000, "PRIVATE"):
+            event["details"]["index"] = index
+            self.assertEqual(logged(20003, event), [])
+
     def test_malformed_or_sensitive_data_does_not_escape_callback(self):
         for raw in (
             None,

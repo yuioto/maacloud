@@ -58,6 +58,16 @@ def _maa_event(code, raw):
         facility = data.get("facility")
         if chain == "Infrast" and facility in _MAA_FACILITIES and sub == f"Infrast{facility}Task":
             print("MaaCore Infrast", facility, "completed the facility step")
+    elif chain == "Infrast":
+        facility, index = data.get("facility"), data.get("index")
+        if facility not in _MAA_FACILITIES or type(index) is not int or not 0 <= index < 99:
+            return
+        if event.get("subtask") != f"Infrast{facility}Task":
+            return
+        if event.get("what") == "EnterFacility":
+            print("MaaCore Infrast", facility, index + 1, "entered the facility")
+        elif event.get("what") == "InfrastConfirmButton":
+            print("MaaCore Infrast", facility, index + 1, "completed the shift confirmation step")
     elif chain == "Fight" and event.get("what") == "SanityBeforeStage":
         current, limit = data.get("current_sanity"), data.get("max_sanity")
         if (
