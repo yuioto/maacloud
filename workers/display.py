@@ -1,0 +1,120 @@
+"""Local capture and input. Paths and window IDs are fixed by the operator."""
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import time
+
+
+class Display:
+    def __init__(self, cfg):
+        self.window = int(cfg.get("window", 1))
+        self.socket = cfg.get("socket") or os.getenv("RRWL_SOCKET")
+        if not self.socket:
+            name = "rrwl"
+            if os.getenv("RRWL_INSTANCE"):
+                name += "-" + os.environ["RRWL_INSTANCE"]
+            self.socket = str(Path(os.environ["XDG_RUNTIME_DIR"]) / name / "control.sock")
+        self.held = set()
+
+    def request(self, file, data=None):
+        req = {"op": "read", "path": f"/windows/{self.window}/{file}"}
+        if data is not None:
+            req.update(op="write", data=data)
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(5)
+            sock.connect(self.socket)
+            sock.sendall(json.dumps(req).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                status, n = struct.unpack(">BI", stream.read(5))
+                if n > 4096 * 4096 * 4:
+                    raise ValueError("oversized response")
+                payload = stream.read(n)
+                if len(payload) != n or status:
+                    raise RuntimeError("rrwl request failed")
+                return payload
+
+    def capture(self):
+        import numpy as np
+        info = json.loads(self.request("info"))
+        data = self.request("frame.rgba")
+        return np.frombuffer(data, dtype=np.uint8).reshape(info["height"], info["width"], 4)
+
+    def motion(self, x, y):
+        self.request("input", f"motion {int(x)} {int(y)}")
+        return True
+
+    def press(self, kind, code, down):
+        key = kind, int(code)
+        if (key in self.held) != down:
+            self.request("input", f"{kind} {int(code)} {'down' if down else 'up'}")
+            if down:
+                self.held.add(key)
+            else:
+                self.held.discard(key)
+        return True
+
+    def release(self):
+        for kind, code in list(self.held):
+            try:
+                self.press(kind, code, False)
+            except (OSError, RuntimeError):
+                self.held.discard((kind, code))
+
+
+def rrwl_controller(display):
+    from maa.controller import CustomController
+
+    class RRWL(CustomController):
+        def connect(self):
+            return json.loads(display.request("info"))["mapped"]
+
+        def request_uuid(self):
+            return f"rrwl-{display.window}"
+
+        def screencap(self):
+            return display.capture()[:, :, 2::-1].copy()
+
+        def touch_down(self, contact, x, y, pressure):
+            return contact == 0 and display.motion(x, y) and display.press("button", 272, True)
+
+        def touch_move(self, contact, x, y, pressure):
+            return contact == 0 and display.motion(x, y)
+
+        def touch_up(self, contact):
+            return contact == 0 and display.press("button", 272, False)
+
+        def click(self, x, y):
+            return self.touch_down(0, x, y, 1) and self.touch_up(0)
+
+        def swipe(self, x1, y1, x2, y2, duration):
+            steps = max(1, min(600, int(duration / 16)))
+            self.touch_down(0, x1, y1, 1)
+            try:
+                for i in range(1, steps + 1):
+                    time.sleep(duration / 1000 / steps)
+                    display.motion(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps)
+            finally:
+                self.touch_up(0)
+            return True
+
+        def key_down(self, code):
+            return display.press("key", code, True)
+
+        def key_up(self, code):
+            return display.press("key", code, False)
+
+        def click_key(self, code):
+            return self.key_down(code) and self.key_up(code)
+
+        def scroll(self, dx, dy):
+            display.request("input", f"scroll {int(dx)} {int(dy)}")
+            return True
+
+        def start_app(self, intent):
+            return False
+
+        stop_app = input_text = start_app
+
+    return RRWL()
