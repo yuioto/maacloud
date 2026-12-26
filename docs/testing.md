@@ -15,8 +15,8 @@ python3 tests/network.py
 ```
 
 - standalone clears PATH for the service process, starts the embedded coordinator, console, and execution node, and runs a mock task through the local authorization API.
-- network starts separate processes, checks status, stops tasks, reads encrypted receipts, and verifies that the control plane's SQLite database contains none of the test plaintext. It also rejects a duplicate Agent, stops the coordinator, verifies that a local schedule completes offline, then restores the service and checks the run ID.
-- Rust tests cover signatures, tampering, incorrect recipients, expiration, reply binding, replay, isolation between nodes, database restarts, and offline scheduling.
+- network starts separate processes, checks status, stops tasks, reads encrypted receipts, and verifies that the control plane's SQLite database contains none of the test plaintext. It keeps a simulated Android device in the booting state, confirms that the Python process started by a signed command is terminated on timeout, then checks device readiness again. The test also rejects a duplicate Agent, stops the coordinator, verifies that a local schedule completes offline, then restores the service and checks the run ID.
+- Rust tests cover signatures, tampering, incorrect recipients, expiration, reply binding, replay, isolation between nodes, database restarts, authorization to save templates, offline scheduling, grace periods for late runs, pausing and resuming, and unexpected interruptions.
 
 ## Real Wayland and browser tests
 
@@ -33,7 +33,7 @@ export CHROME=/usr/bin/google-chrome-stable
 
 The adb test uses a temporary script to simulate a 720p device and checks the screenshot and tap commands issued by the real MaaFramework engine. With MAA_ROOT set, it also invokes a real MaaCore Custom task using the AwardCheckSkip no-op from the v6.17.5 resources. No Android device is required.
 
-The engines test runs DirectHit and Click through MaaFramework in an isolated window, then forcibly terminates the test process to verify that rrwl automatically releases input. The browser test switches between two nodes and checks forms, adding and deleting schedules, logs, WebRTC video, held keys and their release on disconnect, simulated Android taps, and the layout at 390 pixels wide.
+The engines test checks that an isolated rrwl window is mapped, runs DirectHit and Click through MaaFramework, then forcibly terminates the test process to verify that rrwl automatically releases input. The browser test switches between two nodes and checks forms, multi-select limits, saving and appending templates, creating daily schedules, pausing and resuming them, and keeping schedules intact after their templates are deleted. It also checks logs, WebRTC video, held keys and their release on disconnect, simulated Android taps, and the layout at 390 pixels wide.
 
 ## External projects
 
