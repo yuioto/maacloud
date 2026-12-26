@@ -19,6 +19,8 @@ def framework(cfg, job):
     if not Toolkit.init_option(Path.cwd()):
         raise RuntimeError("toolkit initialization")
     bundle = Resource()
+    if cfg.get("cpu", True):
+        bundle.use_cpu()
     for path in res["path"] + ctrl.get("attach_resource_path", []):
         if not bundle.post_bundle(root / path).wait().succeeded:
             raise RuntimeError(f"resource loading failed: {path}")
