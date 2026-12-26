@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from adb import setup
 from network import exe, launch, stop
 from playwright.sync_api import sync_playwright
 
@@ -27,6 +28,12 @@ def test(root):
     for k in ("DISPLAY", "WAYLAND_SOCKET", "RRWL_SOCKET", "RRWL_9P_SOCKET"):
         env.pop(k, None)
     sp.run([exe, "provision", root, "home"], check=True)
+    sp.run([exe, "provision", root, "phone"], check=True)
+    phone = root / "agent/phone"
+    phone.mkdir()
+    local = setup(phone)
+    local.update(python=sys.executable, video="adb", allow_control=True)
+    (phone / "local.json").write_text(json.dumps(local))
     config = root / "agent/home/local.json"
     config.parent.mkdir()
     config.write_text(
@@ -55,6 +62,7 @@ def test(root):
         procs.append(relay)
         url = "http://" + relay.stderr.readline().strip().split()[-1]
         procs.append(launch(["agent", url, root / "agent/home.secret.json"]))
+        procs.append(launch(["agent", url, root / "agent/phone.secret.json"]))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -107,6 +115,27 @@ def test(root):
             page.wait_for_timeout(900)
             assert send_key("down") == send_key("up") == 0, "key stuck"
             page.keyboard.up("a")
+            page.select_option("#nodes", "phone")
+            wait("capabilities?.controller === 'ADB'")
+            assert "Completed" not in page.locator("#runs").inner_text()
+            page.select_option("#engine", "maafw")
+            page.fill("#choices input", "42")
+            page.click("#start")
+            page.wait_for_selector('#runs .row:has-text("Completed")')
+            commands = phone / "commands"
+            assert "shell input tap 42 15" in commands.read_text()
+            page.click("#control")
+            wait("document.querySelector('#video').videoWidth === 1280")
+            wait("channel?.readyState === 'open'")
+            page.locator("#video").click()
+            for _ in range(50):
+                if commands.read_text().count("shell input tap") >= 2:
+                    break
+                page.wait_for_timeout(100)
+            assert commands.read_text().count("shell input tap") == 2
+            page.click("#disconnect")
+            page.wait_for_selector("#view:enabled")
+            print("ADB form and manual control passed")
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
             print("browser smoke passed")
