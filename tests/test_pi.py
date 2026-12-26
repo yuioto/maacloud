@@ -9,6 +9,28 @@ from workers.pi import keycode, manifest, resolve
 
 
 class InterfaceTests(unittest.TestCase):
+    def test_checkbox_limits_and_override_order(self):
+        pi = manifest(Path(__file__).parent / "fixture")
+        pi["option"]["Location"] = {
+            "type": "checkbox",
+            "min_count": 1,
+            "max_count": 2,
+            "cases": [
+                {"name": key, "pipeline_override": {"Node": {"value": key}}}
+                for key in ("A", "B", "C")
+            ],
+        }
+
+        def choose(values):
+            task = {"name": "Click", "option": {"Location": values}}
+            return resolve(pi, "Desktop", "Test", task)[1]
+
+        self.assertEqual(choose(["B", "A"]), choose(["A", "B"]))
+        self.assertEqual(choose(["B", "A"])["Node"]["value"], "B")
+        for bad in [[], ["A", "A"], ["A", "B", "C"], ["unknown"], "A"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                choose(bad)
+
     def test_fixture(self):
         pi = manifest(Path(__file__).parent / "fixture")
         entry, patch = resolve(

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
     from workers.display import Display, rrwl_controller
-    from workers.pi import active, manifest, named, task_plan
+    from workers.pi import active, checkbox_values, manifest, named, task_plan
 
 import json
 import subprocess
@@ -54,6 +54,8 @@ def prepare(root, pi, cfg, controller, resource, selections):
             else:
                 fallback = [] if kind == "checkbox" else spec["cases"][0]["name"]
                 value = chosen.get(key, spec.get("default_case", fallback))
+                if kind == "checkbox":
+                    value = checkbox_values(spec, value)
             values[key] = value
             if "cases" in spec:
                 for selected in value if isinstance(value, list) else [value]:

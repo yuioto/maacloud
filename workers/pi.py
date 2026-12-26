@@ -62,6 +62,23 @@ def active(item, controller, resource):
     )
 
 
+def checkbox_values(spec, choices):
+    """PI merges checked options in declaration order, independent of click order."""
+    if not isinstance(choices, list) or not all(isinstance(v, str) for v in choices):
+        raise ValueError("checkbox requires an array of names")
+    low = spec.get("min_count", 0)
+    high = spec.get("max_count", len(spec["cases"]))
+    if type(low) is not int or type(high) is not int or not 0 <= low <= high <= len(spec["cases"]):
+        raise ValueError("invalid checkbox limits")
+    names = {c["name"] for c in spec["cases"]}
+    selected = set(choices)
+    if not selected <= names or len(selected) != len(choices):
+        raise ValueError("unknown or duplicate checkbox selection")
+    if not low <= len(selected) <= high:
+        raise ValueError(f"select {low}–{high} items")
+    return [c["name"] for c in spec["cases"] if c["name"] in selected]
+
+
 def merge(dst, src):
     for key, value in src.items():
         if isinstance(value, dict):
@@ -163,9 +180,7 @@ def resolve(pi, controller, resource, item, global_values=None, preset=False):
             cases = opt["cases"]
             if value is None:
                 value = [] if kind == "checkbox" else cases[0]["name"]
-            choices = value if kind == "checkbox" else [value]
-            if not isinstance(choices, list):
-                raise ValueError("checkbox requires an array")
+            choices = checkbox_values(opt, value) if kind == "checkbox" else [value]
             for name in choices:
                 case = named(cases, name)
                 merge(result, case.get("pipeline_override", {}))

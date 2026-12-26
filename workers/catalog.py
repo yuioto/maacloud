@@ -18,9 +18,11 @@ res = cfg.get("resource", pi["resource"][0]["name"])
 
 
 def subset(item):
-    out = {k: item[k] for k in ("name", "default", "default_case", "type", "option") if k in item}
+    keys = ("name", "default", "default_case", "type", "option", "min_count", "max_count")
+    out = {k: item[k] for k in keys if k in item}
     key = item.get("label", "")
-    out["label"] = labels.get(key.lstrip("$"), item.get("name", ""))
+    label = labels.get(key[1:]) if key.startswith("$") else key
+    out["label"] = label or item.get("name", "")
     for child in ("cases", "inputs", "hotkeys"):
         if child in item:
             out[child] = [subset(x) for x in item[child]]
