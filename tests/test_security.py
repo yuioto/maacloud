@@ -15,6 +15,8 @@ class LocalPolicy(unittest.TestCase):
             approved = {"trust_agents": True}
             with self.assertRaises(ValueError):
                 program_path(root, "../other", approved)
-            self.assertEqual(program_path(root, "agent/cpp-algo", approved), root/"agent/cpp-algo")
+            self.assertEqual(
+                program_path(root, "agent/cpp-algo", approved), root / "agent/cpp-algo"
+            )
             approved["interpreters"] = {"python": sys.executable}
             self.assertEqual(program_path(root, "python", approved), Path(sys.executable))
