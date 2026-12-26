@@ -64,14 +64,33 @@ impl Runner {
             return Ok(());
         }
         let time = now()? as i64;
-        let row=self.db.query_row("SELECT id,job,next,every FROM schedules WHERE remaining>0 AND next<=? ORDER BY next LIMIT 1",[time],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?))).optional()?;
+        let row = self
+            .db
+            .query_row(
+                "SELECT id,job,next,every FROM schedules
+             WHERE remaining>0 AND next<=? ORDER BY next LIMIT 1",
+                [time],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
         if let Some((id, data, next, every)) = row {
             let slots = if every == 0 {
                 1
             } else {
                 1 + (time - next) / every
             };
-            self.db.execute("UPDATE schedules SET remaining=max(0,remaining-?1),next=next+every*?1,last='claimed' WHERE id=?2",params![slots,id])?;
+            self.db.execute(
+                "UPDATE schedules SET remaining=max(0,remaining-?1),
+                 next=next+every*?1,last='claimed' WHERE id=?2",
+                params![slots, id],
+            )?;
             let outcome = if slots > 1 || time - next > 60 {
                 "missed".into()
             } else {

@@ -94,12 +94,30 @@ impl Queue {
                 )?;
             }
             "poll" => {
-                db.execute("INSERT INTO nodes VALUES(?,?) ON CONFLICT(node) DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",params![node,now])?;
-                result=db.query_row("UPDATE packets SET lease=?1+10 WHERE rowid=(SELECT rowid FROM packets WHERE node=?2 AND reply IS NULL AND lease<=?1 ORDER BY rowid LIMIT 1) RETURNING command",params![now,node],|r|r.get(0)).optional()?.unwrap_or_default();
+                db.execute(
+                    "INSERT INTO nodes VALUES(?,?) ON CONFLICT(node)
+                     DO UPDATE SET seen=excluded.seen WHERE seen<excluded.seen",
+                    params![node, now],
+                )?;
+                result = db
+                    .query_row(
+                        "UPDATE packets SET lease=?1+10 WHERE rowid=(
+                       SELECT rowid FROM packets WHERE node=?2 AND reply IS NULL
+                       AND lease<=?1 ORDER BY rowid LIMIT 1
+                     ) RETURNING command",
+                        params![now, node],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or_default();
             }
             "reply" => {
                 let (raw, expiry) = route(RESULT, body, now)?;
-                let n=db.execute("UPDATE packets SET reply=? WHERE node=? AND id=? AND expires=? AND (reply IS NULL OR reply=?)",params![body,node,encode(raw),expiry,body])?;
+                let n = db.execute(
+                    "UPDATE packets SET reply=? WHERE node=? AND id=? AND expires=?
+                     AND (reply IS NULL OR reply=?)",
+                    params![body, node, encode(raw), expiry, body],
+                )?;
                 ensure!(n == 1, "unknown ticket");
             }
             "result" => {
