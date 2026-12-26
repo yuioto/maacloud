@@ -132,7 +132,7 @@ def use_win32_vk(ctrl):
     )
 
 
-def rrwl_keymap(ctrl):
+def window_keymap(ctrl):
     """Convert both fixed pipeline keys and PI hotkeys at the input boundary."""
     if not use_win32_vk(ctrl):
         return None

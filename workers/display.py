@@ -44,7 +44,7 @@ def wait_ready(cfg, kind, *, probe=False):
                 )
                 ready = state.returncode == 0 and state.stdout.strip() == b"1"
             elif kind == "rrwl":
-                ready = json.loads(Display(cfg).request("info"))["mapped"] is True
+                ready = Display(cfg).mapped()
             elif kind == "x11":
                 X11Window(cfg).close()
                 ready = True
@@ -62,6 +62,8 @@ def wait_ready(cfg, kind, *, probe=False):
 
 
 class Display:
+    backend = "rrwl"
+
     def __init__(self, cfg):
         self.window = int(cfg.get("window", 1))
         self.socket = cfg.get("socket") or os.getenv("RRWL_SOCKET")
@@ -111,6 +113,13 @@ class Display:
         with socket.socket(socket.AF_UNIX) as sock:
             return self.exchange(sock, req)
 
+    def mapped(self):
+        return json.loads(self.request("info"))["mapped"] is True
+
+    def scroll(self, dx, dy):
+        self.request("input", f"scroll {int(dx)} {int(dy)}")
+        return True
+
     def capture(self):
         import numpy as np
 
@@ -146,7 +155,7 @@ class Display:
             self.guard = None
 
 
-def rrwl_controller(display, keymap=None):
+def window_controller(display, keymap=None):
     from maa.controller import CustomController
 
     def send_key(code, down):
@@ -156,12 +165,12 @@ def rrwl_controller(display, keymap=None):
                 return False
         return display.press("key", code, down)
 
-    class RRWL(CustomController):
+    class Window(CustomController):
         def connect(self):
-            return json.loads(display.request("info"))["mapped"]
+            return display.mapped()
 
         def request_uuid(self):
-            return f"rrwl-{display.window}"
+            return f"{display.backend}-{display.window}"
 
         def screencap(self):
             return display.capture()[:, :, 2::-1].copy()
@@ -199,12 +208,11 @@ def rrwl_controller(display, keymap=None):
             return self.key_down(code) and self.key_up(code)
 
         def scroll(self, dx, dy):
-            display.request("input", f"scroll {int(dx)} {int(dy)}")
-            return True
+            return display.scroll(dx, dy)
 
         def start_app(self, intent):
             return False
 
         stop_app = input_text = start_app
 
-    return RRWL()
+    return Window()

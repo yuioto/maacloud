@@ -57,6 +57,8 @@ class XcbFrames:
 
 
 class X11Window:
+    backend = "x11"
+
     def __init__(self, cfg):
         from Xlib import X, display, error
 
@@ -140,6 +142,14 @@ class X11Window:
                 raise RuntimeError("X11 target changed or is no longer visible")
         except error.XError as exc:
             raise RuntimeError("X11 target unavailable") from exc
+
+    def mapped(self):
+        with self.lock:
+            self._check()
+            return True
+
+    def scroll(self, dx, dy):
+        return False
 
     def capture(self):
         with self.lock:

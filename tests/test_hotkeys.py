@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from workers.display import rrwl_controller
-from workers.pi import resolve, rrwl_keymap
+from workers.display import window_controller
+from workers.pi import resolve, window_keymap
 
 
 def hotkey(ctrl, placeholders, binding="Ctrl+Alt+E"):
@@ -42,7 +42,7 @@ class HotkeyTests(unittest.TestCase):
         with patch.dict(sys.modules, {"maa.controller": SimpleNamespace(CustomController=object)}):
             for kind in ("WlRoots", "Linux"):
                 ctrl = {"type": kind, kind.lower(): {"use_win32_vk_code": True}}
-                device = rrwl_controller(display, rrwl_keymap(ctrl))
+                device = window_controller(display, window_keymap(ctrl))
                 self.assertEqual(hotkey(ctrl, "{K.primary}", "R"), 82)
                 for vk, evdev in [(164, 56), (27, 1), (82, 19), (115, 62), (123, 88)]:
                     self.assertTrue(device.click_key(vk))
@@ -51,7 +51,7 @@ class HotkeyTests(unittest.TestCase):
                 self.assertFalse(device.click_key(255))
                 self.assertEqual(events, [])
                 ctrl[kind.lower()]["use_win32_vk_code"] = False
-                native = rrwl_controller(display, rrwl_keymap(ctrl))
+                native = window_controller(display, window_keymap(ctrl))
                 self.assertEqual(hotkey(ctrl, "{K.primary}", "R"), 19)
                 self.assertTrue(native.click_key(27))
                 self.assertEqual(events, [("key", 27, True), ("key", 27, False)])

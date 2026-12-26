@@ -4,15 +4,15 @@ from typing import TYPE_CHECKING
 
 # These helpers are embedded together by the Rust host.
 if TYPE_CHECKING:
-    from workers.display import Display, rrwl_controller, wait_ready
+    from workers.display import Display, wait_ready, window_controller
     from workers.pi import (
         active,
         checkbox_values,
         manifest,
         named,
         password_option,
-        rrwl_keymap,
         task_plan,
+        window_keymap,
     )
 
 import json
@@ -134,7 +134,7 @@ def framework(cfg, job):
     display = None
     if use_rrwl:
         display = Display(cfg)
-        device = rrwl_controller(display, rrwl_keymap(ctrl))
+        device = window_controller(display, window_keymap(ctrl))
     elif ctrl["type"] == "Adb":
         from maa.controller import AdbController
         from maa.define import MaaAdbInputMethodEnum as AdbInput
