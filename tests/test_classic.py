@@ -52,6 +52,14 @@ class ClassicEvents(unittest.TestCase):
         self.assertEqual(logged(20001, event), [])
         self.assertEqual(logged(20002, event), ["MaaCore Fight completed the Originium confirmation step"])
 
+    def test_pre_battle_sanity_can_exceed_the_normal_limit(self):
+        data = {"current_sanity": 210, "max_sanity": 206, "report_time": "PRIVATE"}
+        event = {"taskchain": "Fight", "what": "SanityBeforeStage", "details": data}
+        self.assertEqual(logged(20003, event), ["MaaCore Fight Sanity before battle 210/206"])
+        for value in (True, -1, 123456, None, "PRIVATE"):
+            data["current_sanity"] = value
+            self.assertEqual(logged(20003, event), [])
+
     def test_only_matching_infrastructure_steps(self):
         event = {
             "taskchain": "Infrast",
@@ -80,8 +88,8 @@ class ClassicEvents(unittest.TestCase):
             self.assertEqual(logged(20003, event), [])
 
 
-class StartupGate(unittest.TestCase):
-    def run_daily(self, fail):
+class ClassicResult(unittest.TestCase):
+    def run_daily(self, fail=False, defeat=None):
         core = Mock()
         core.AsstRunning.return_value = False
         core.AsstGetVersion.return_value = b"fixture"
@@ -90,6 +98,9 @@ class StartupGate(unittest.TestCase):
         def start(instance):
             callback = core.AsstCreateEx.call_args.args[0]
             calls.append("start")
+            if defeat and b"Fight" in calls:
+                event = dict(taskchain="Fight", subtask="ProcessTask", details=dict(task=defeat))
+                callback(20002, json.dumps(event).encode(), None)
             callback(10000 if fail else 10002, b"{}", None)
             callback(3, b"{}", None)
             return True
@@ -103,6 +114,9 @@ class StartupGate(unittest.TestCase):
             if fail:
                 with self.assertRaisesRegex(RuntimeError, "No further steps were sent"):
                     classic(cfg, job)
+            elif defeat:
+                with self.assertRaisesRegex(RuntimeError, "Battle failed"):
+                    classic(cfg, job)
             else:
                 classic(cfg, job)
         core.AsstDestroy.assert_called_once()
@@ -113,3 +127,7 @@ class StartupGate(unittest.TestCase):
 
     def test_successful_wakeup_releases_remaining_batch_in_order(self):
         self.assertEqual(self.run_daily(False), [b"StartUp", "start", b"Fight", b"Award", "start"])
+
+    def test_failed_battle_overrides_both_chain_and_queue_completion(self):
+        for defeat in ("FightMissionFailed", "FightMissionFailedAndStop"):
+            self.run_daily(defeat=defeat)
