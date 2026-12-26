@@ -17,11 +17,15 @@ async function post(path, body = {}) {
   if (!res.ok) throw Error('Connection failed. Check your local access link and the node status.');
   return res.json();
 }
-async function call(req, node = selected) {
+async function requestNode(req, node) {
   const answer = await post('/node/' + node, req);
   if (!answer.ok) throw Error(answer.error);
-  if (node !== selected) throw Error('Node selection changed');
   return answer.data;
+}
+async function call(req, node = selected) {
+  const data = await requestNode(req, node);
+  if (node !== selected) throw Error('Node selection changed');
+  return data;
 }
 function action(button, fn) {
   button.onclick = async () => {
@@ -474,14 +478,23 @@ async function closePeer() {
   $('idle').hidden = false;
   mediaState(false, 'Disconnected');
   if (id) {
-    await call({action:'disconnect',id}, node);
-    await refresh();
+    await requestNode({action:'disconnect',id}, node);
+    if (node===selected) await refresh();
   }
 }
 async function connect(control) {
   notice();
   if (peer) return;
   const pc = peer = new RTCPeerConnection({iceServers:ice});
+  try {
+    await openPeer(pc,control);
+  } catch (e) {
+    if (pc!==peer) return;
+    await closePeer().catch(()=>{});
+    throw e;
+  }
+}
+async function openPeer(pc,control) {
   const node = selected;
   let stop_run_id = control ? current?.id : undefined;
   if (stop_run_id) {
@@ -518,8 +531,9 @@ async function connect(control) {
     pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timeout);resolve();}};
   });
   if (pc!==peer) return;
-  const answer = await call({action:'offer',control,stop_run_id,sdp:pc.localDescription.sdp},node);
-  if (pc!==peer) return call({action:'disconnect',id:answer.id},node);
+  // Cancellation may enable a different node while the old answer is in flight.
+  const answer = await requestNode({action:'offer',control,stop_run_id,sdp:pc.localDescription.sdp},node);
+  if (pc!==peer) return requestNode({action:'disconnect',id:answer.id},node);
   manual = answer.control;
   session = answer.id;
   await pc.setRemoteDescription({type:'answer',sdp:answer.sdp});
@@ -528,10 +542,7 @@ async function connect(control) {
     refresh().catch(e=>notice(e.message));
   }
 }
-for (const id of ['control','view']) $(id).onclick = () => connect(id==='control').catch(async e=>{
-  notice(e.message);
-  await closePeer().catch(()=>{});
-});
+for (const id of ['control','view']) $(id).onclick = () => connect(id==='control').catch(e=>notice(e.message));
 $('disconnect').onclick = () => closePeer().catch(e=>notice(e.message));
 function pointer(e,type) {
   if (!manual || !screenVideo.videoWidth) return;

@@ -167,8 +167,40 @@ def test(root):
                 wait("!peer && !manual && !channel")
                 page.keyboard.up("a")
                 print("browser disconnected after", round(elapsed, 1), "seconds", flush=True)
+            # A cancelled offer can arrive after a different node has connected.
+            # Hold only the reply. The original agent already owns the seat.
+            page.evaluate("""() => {
+                const fetch = window.fetch;
+                window.fetch = async (url, options) => {
+                    const answer = await fetch(url,options);
+                    if (url==='/node/home' && JSON.parse(options.body).action==='offer') {
+                        window.fetch=fetch;
+                        await new Promise(resolve => {window.resumeAnswer=resolve;});
+                    }
+                    return answer;
+                };
+            }""")
+            page.click("#control")
+            wait("!!window.resumeAnswer")
+            assert page.evaluate("call({action:'status'})")["busy"]
+            page.click("#disconnect")
             page.select_option("#nodes", "phone")
             wait("capabilities?.controller === 'ADB'")
+            page.click("#view")
+            wait("peer?.connectionState === 'connected' && screenVideo.videoWidth === 1280")
+            page.evaluate("window.resumeAnswer()")
+            for _ in range(20):
+                home = page.evaluate("post('/node/home',{action:'status'})")
+                if home["ok"] and not home["data"]["busy"]:
+                    break
+                page.wait_for_timeout(100)
+            assert page.evaluate("peer?.connectionState === 'connected'"), (
+                "late offer closed new peer"
+            )
+            assert home["ok"] and not home["data"]["busy"], "cancelled offer kept the old seat"
+            page.click("#disconnect")
+            page.wait_for_selector("#view:enabled")
+            print("cancelled offer across nodes passed")
             assert "Completed" not in page.locator("#runs").inner_text()
             page.select_option("#engine", "maa")
             assert page.locator("#choices option").count() == 6
