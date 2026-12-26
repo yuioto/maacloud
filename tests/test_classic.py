@@ -294,7 +294,7 @@ class ClassicResult(unittest.TestCase):
 
         core.AsstStart.side_effect = start
         core.AsstAppendTask.side_effect = lambda _, name, params: calls.append(name) or 1
-        steps = ["StartUp", "Fight", "Award"]
+        steps = ["StartUp", "Fight", "Fight", "Award"]
         cfg = dict(maa=".", serial="fixture", maa_tasks=steps)
         job = dict(engine="maa", tasks=[{"type": name} for name in steps])
         with patch("workers.classic.C.CDLL", return_value=core), redirect_stdout(io.StringIO()):
@@ -312,9 +312,14 @@ class ClassicResult(unittest.TestCase):
     def test_wakeup_error_even_with_completion_keeps_battles_out_of_queue(self):
         self.assertEqual(self.run_daily(True), [b"StartUp", "start"])
 
-    def test_successful_wakeup_releases_remaining_batch_in_order(self):
-        self.assertEqual(self.run_daily(False), [b"StartUp", "start", b"Fight", b"Award", "start"])
+    def test_each_success_releases_one_step_in_order(self):
+        self.assertEqual(
+            self.run_daily(),
+            [b"StartUp", "start", b"Fight", "start", b"Fight", "start", b"Award", "start"],
+        )
 
-    def test_failed_battle_overrides_both_chain_and_queue_completion(self):
+    def test_defeat_overrides_success_and_blocks_the_second_battle(self):
         for defeat in ("FightMissionFailed", "FightMissionFailedAndStop"):
-            self.run_daily(defeat=defeat)
+            self.assertEqual(
+                self.run_daily(defeat=defeat), [b"StartUp", "start", b"Fight", "start"]
+            )

@@ -106,11 +106,17 @@ def test_windows(directory):
             cfg.update(maa=os.environ["MAA_ROOT"], maa_backend="rrwl")
             worker(directory, cfg, {"engine": "inspect", "target": "maa_window"})
             # MaaCore 6.17.5 skips battle subtasks at times=0. This exercises
-            # loading the PC guard on top of a real, unmodified resource tree.
+            # loading the PC guard and restarting the queue on the same handle.
             worker(
                 directory,
-                dict(cfg, maa_tasks=["Fight"], maa_pc_guard=True),
-                {"engine": "maa", "tasks": [{"type": "Fight", "params": {"times": 0}}]},
+                dict(cfg, maa_tasks=["Fight", "Custom"], maa_pc_guard=True),
+                {
+                    "engine": "maa",
+                    "tasks": [
+                        {"type": "Fight", "params": {"times": 0}},
+                        {"type": "Custom", "params": {"task_names": ["AwardCheckSkip"]}},
+                    ],
+                },
             )
         worker(directory, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
         interrupted_input(directory, cfg)

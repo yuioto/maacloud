@@ -127,16 +127,6 @@ def classic(cfg, job):
         _classic(cfg, job, stack)
 
 
-def _maa_batches(tasks):
-    # MaaCore can advance its own queue after TaskChainError. Wait for the
-    # login attempt to finish successfully before enqueueing the next steps.
-    first = 0
-    for end, task in enumerate(tasks, 1):
-        if task["type"] == "StartUp" or end == len(tasks):
-            yield tasks[first:end]
-            first = end
-
-
 def _pc_fight_rules():
     # Desktop text can miss the Android templates even at 100% UI scale.
     # Never fall through from an unmatched checkbox to StartButton1.
@@ -462,12 +452,13 @@ def _classic(cfg, job, stack):
             return
         append = api("AppendTask", integer, handle, text, text)
         start = api("Start", boolean, handle)
-        for batch in _maa_batches(tasks):
+        # The native queue can keep running after a failed task. Verify one
+        # result before handing over the next step, including a second battle.
+        for t in tasks:
             completed.clear()
-            for t in batch:
-                params = json.dumps(t.get("params", {})).encode()
-                if not append(instance, t["type"].encode(), params):
-                    raise ValueError("MaaCore rejected task")
+            params = json.dumps(t.get("params", {})).encode()
+            if not append(instance, t["type"].encode(), params):
+                raise ValueError("MaaCore rejected task")
             if not start(instance):
                 raise RuntimeError("MaaCore start")
             while running(instance):
@@ -478,7 +469,7 @@ def _classic(cfg, job, stack):
                 time.sleep(0.2)
             # AllTasksCompleted can arrive after Running changes to false.
             if not completed.wait(timeout=2) or failures:
-                if batch[-1]["type"] == "StartUp":
+                if t["type"] == "StartUp":
                     raise RuntimeError("Startup failed. Check the login status and pop-ups. No further steps were sent")
                 raise RuntimeError(failures[0] if failures else "MaaCore did not report success")
     finally:
