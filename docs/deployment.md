@@ -71,6 +71,7 @@ maacloud call "$url" "$profile" '{"action":"status"}'
 maacloud call "$url" "$profile" '{"action":"start","engine":"mock","seconds":5}'
 maacloud call "$url" "$profile" '{"action":"log","id":"RUN_ID"}'
 maacloud call "$url" "$profile" '{"action":"stop","id":"RUN_ID"}'
+maacloud call "$url" "$profile" '{"action":"disconnect","id":"SESSION_ID"}'
 maacloud call "$url" "$profile" '{"action":"plans"}'
 maacloud call "$url" "$profile" '{"action":"pause","id":"PLAN_ID"}'
 maacloud call "$url" "$profile" '{"action":"resume","id":"PLAN_ID"}'
@@ -79,6 +80,8 @@ maacloud call "$url" "$profile" - < private-task.json
 ```
 
 Pass sensitive configuration through standard input to keep it out of process arguments and shell history. A start receipt only confirms that a run record exists. Check status and log for the final result. The log endpoint returns the last 64 KiB, and the UI lists the 30 most recent runs. The execution node stores task status and logs locally and returns them in encrypted form only on request.
+
+If the browser closes unexpectedly, check `session_id` in `status` to identify the video session. An empty value means there is no active session. To end viewing or remote control early, pass the current ID to `disconnect`. The node rejects attempts to disconnect a new session with an old ID. The web UI also clears closed connections when it refreshes the status.
 
 ## Reusing templates
 

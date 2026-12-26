@@ -111,6 +111,7 @@ def test(root):
             status = page.evaluate("call({action:'status'})")
             assert status["runs"][0]["state"] == "cancelled"
             assert status["busy"] and status["plans"][0]["remaining"] == 1
+            assert status["session_id"] == page.evaluate("session")
             page.wait_for_selector('#runs .row:has-text("Stopped")')
             assert page.is_disabled("#start")
             page.locator("#video").click(position={"x": 12, "y": 12})
@@ -129,6 +130,7 @@ def test(root):
             page.wait_for_timeout(900)
             assert send_key("down") == send_key("up") == 0, "key stuck"
             status = page.evaluate("call({action:'status'})")
+            assert status["session_id"] is None
             assert status["plans"][0]["last"] == status["runs"][0]["id"]
             assert status["runs"][0]["state"] == "succeeded"
             print("atomic handover and deferred schedule passed")
@@ -159,7 +161,7 @@ def test(root):
                 released = time.monotonic() - started
                 assert send_key("up") == 0
                 assert 290 <= released < 305, released
-                assert not page.evaluate("call({action:'status'})")["busy"]
+                wait("call({action:'status'}).then(s=>!s.busy && s.session_id===null)")
                 print("node released input after", round(released, 1), "seconds", flush=True)
                 page.wait_for_selector("#view:enabled", timeout=30000)
                 elapsed = time.monotonic() - started
@@ -198,8 +200,12 @@ def test(root):
                 "late offer closed new peer"
             )
             assert home["ok"] and not home["data"]["busy"], "cancelled offer kept the old seat"
-            page.click("#disconnect")
-            page.wait_for_selector("#view:enabled")
+            # A second authorized client can end the session while ICE still
+            # looks connected. An authenticated refresh should clear the UI.
+            page.evaluate("call({action:'disconnect',id:session})")
+            page.evaluate("refresh()")
+            page.wait_for_selector("#view:enabled", timeout=4000)
+            assert page.evaluate("!peer && !session && !channel")
             print("cancelled offer across nodes passed")
             assert "Completed" not in page.locator("#runs").inner_text()
             page.select_option("#engine", "maa")

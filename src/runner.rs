@@ -479,6 +479,7 @@ impl Runner {
                     "plans":self.schedule(&json!({"action":"plans"}))?,
                     "templates":self.templates()?,
                     "runs":rows,"busy":self.busy(),
+                    "session_id":self.session.as_ref().map(|(worker, _)| &worker.id),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.control_enabled(),
                     "rrwl":self.uses_rrwl(),

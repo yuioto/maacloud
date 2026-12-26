@@ -78,8 +78,12 @@ async function refresh() {
       if (!peer) mediaState(false,'Node offline');
       return;
     }
+    const observed = session;
     const data = await call({action:'status'});
     capabilities=data;
+    // An old status response cannot retire a newly established session.
+    if (observed && observed===session && 'session_id' in data && data.session_id!==observed)
+      clearPeer();
     recipes(data.templates||[]);
     if (!peer) mediaState(false,'Disconnected');
     current = data.runs.find(r => r.state === 'running');
@@ -467,9 +471,7 @@ function mediaState(running, text) {
   $('disconnect').disabled = !running;
   $('media').textContent = text;
 }
-async function closePeer() {
-  send({type:'release'});
-  const id = session, node = selected;
+function clearPeer() {
   const old = peer;
   peer = channel = session = manual = null;
   old?.close();
@@ -477,6 +479,11 @@ async function closePeer() {
   screenVideo.hidden = true;
   $('idle').hidden = false;
   mediaState(false, 'Disconnected');
+}
+async function closePeer() {
+  const id = session, node = selected;
+  try { send({type:'release'}); } catch { /* The node also releases on disconnect. */ }
+  clearPeer();
   if (id) {
     await requestNode({action:'disconnect',id}, node);
     if (node===selected) await refresh();
