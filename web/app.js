@@ -69,12 +69,19 @@ function showIncidents(data) {
   const open = (data.incidents || []).filter(i => !i.reviewed);
   $('incidentBox').hidden = !open.length;
   $('incidents').replaceChildren();
-  $('delegates').textContent = data.delegates?.includes('responder') ? 'Responder authorized' : 'Manual review';
+  const access = [];
+  if (data.local_model) access.push('Local model · '+data.local_model);
+  for (const role of data.delegates || []) access.push(role === 'assistant' ? 'User agent' : 'Responder');
+  $('delegates').textContent = access.join(' / ') || 'Manual review';
   const kinds = {...states,missed:'Missed',interrupted:'Interrupted',start_failed:'Failed to start'};
   const decisions = {review:'Flagged for review',pause:'Schedule paused',managed:'Schedule edited by owner'};
   for (const item of open) {
-    const outcome = item.decision === 'probe' ?
-      'Device check · ' + (states[item.probe_state] || 'Result unavailable') : decisions[item.decision] || '';
+    const checks = {verified:'Expected image matched',changed:'Screen changed · unverified',unchanged:'No visible change',unknown:'Result unknown'};
+    let outcome = decisions[item.decision] || '';
+    if (item.decision === 'probe') outcome = 'Device check · ' + (states[item.probe_state] || 'Result unavailable');
+    if (item.decision === 'recover') outcome = item.button + ' · ' + checks[item.outcome];
+    if (item.actor && item.actor !== 'owner') outcome = item.actor + ' · ' + outcome;
+    if (item.observations) outcome += ' · ' + item.observations + ' crop request' + (item.observations === 1 ? '' : 's');
     const actions = [];
     if (item.engine !== 'schedule') actions.push(logButton(item.id));
     if (item.probe) actions.push(logButton(item.probe,'Check log'));
