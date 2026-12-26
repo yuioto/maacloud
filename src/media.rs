@@ -41,18 +41,7 @@ impl Runner {
             }
             ensure!(!self.busy(), "Stop the automation task first");
         }
-        let mut worker = Worker::launch(
-            &self.dir,
-            concat!(
-                include_str!("../workers/x11.py"),
-                "\n",
-                include_str!("../workers/display.py"),
-                "\n",
-                include_str!("../workers/media.py")
-            ),
-            &self.cfg,
-            req,
-        )?;
+        let mut worker = Worker::launch(&self.dir, &self.cfg, req)?;
         let answer = self.dir.join(format!("{}.answer", worker.id));
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(15) {

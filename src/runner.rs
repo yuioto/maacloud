@@ -19,7 +19,7 @@ pub struct Worker {
     pub id: String,
 }
 impl Worker {
-    pub fn launch(dir: &Path, script: &str, cfg: &Value, job: &Value) -> Result<Self> {
+    pub fn launch(dir: &Path, cfg: &Value, job: &Value) -> Result<Self> {
         let id = encode(random::<16>()?);
         let file = File::create_new(dir.join(format!("{id}.log")))?;
         if job["engine"] == "mock" && job["action"] == "start" {
@@ -36,21 +36,8 @@ impl Worker {
                 id,
             });
         }
-        let interpreter = if job["action"] == "offer" {
-            "media_python"
-        } else {
-            "worker_python"
-        };
-        let mut command = Command::new(
-            cfg[interpreter]
-                .as_str()
-                .or_else(|| cfg["python"].as_str())
-                .unwrap_or("python3"),
-        );
-        if let Some(path) = cfg["framework_dir"].as_str() {
-            command.env("MAAFW_BINARY_PATH", path);
-        }
-        // A timed-out or cancelled Python process cannot run its cleanup hooks.
+        let mut command = Command::new(std::env::current_exe()?);
+        // A timed-out or cancelled child cannot run its cleanup hooks.
         // Keep ownership in the supervisor until the worker has exited.
         let scratch = if job["engine"] == "maa"
             && matches!(cfg["maa_backend"].as_str(), Some("rrwl" | "x11"))
@@ -62,9 +49,8 @@ impl Worker {
             None
         };
 
-        let script = format!("{}\n{script}", include_str!("../workers/supervisor.py"));
         command
-            .args(["-I", "-u", "-c", &script])
+            .arg("__worker")
             .arg(std::process::id().to_string())
             .current_dir(dir)
             .stdin(Stdio::piped())
@@ -444,30 +430,7 @@ impl Runner {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;
                 let timeout = self.validate_job(req, true)?;
-                let worker = Worker::launch(
-                    &self.dir,
-                    concat!(
-                        include_str!("../workers/x11.py"),
-                        "\n",
-                        include_str!("../workers/display.py"),
-                        "\n",
-                        include_str!("../workers/viewport.py"),
-                        "\n",
-                        include_str!("../workers/playtools.py"),
-                        "\n",
-                        include_str!("../workers/staffing.py"),
-                        "\n",
-                        include_str!("../workers/classic.py"),
-                        "\n",
-                        include_str!("../workers/pi.py"),
-                        "\n",
-                        include_str!("../workers/framework.py"),
-                        "\n",
-                        include_str!("../workers/run.py")
-                    ),
-                    &self.cfg,
-                    req,
-                )?;
+                let worker = Worker::launch(&self.dir, &self.cfg, req)?;
                 let worker = Active::new(worker, timeout)?;
                 self.db.execute(
                     "INSERT INTO runs(id,engine,state,started,label) VALUES(?,?,'running',unixepoch(),?)",
