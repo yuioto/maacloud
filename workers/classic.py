@@ -16,6 +16,63 @@ if TYPE_CHECKING:
     from workers.x11 import X11Window
 
 
+_MAA_CHAINS = frozenset(
+    "StartUp CloseDown Fight Mall Recruit Infrast Award Roguelike Copilot SSSCopilot "
+    "ParadoxCopilot Depot OperBox Reclamation Custom SingleStep VideoRecognition Debug".split()
+)
+_MAA_STATES = {10000: "failed", 10001: "started", 10002: "completed", 10004: "stopped"}
+_MAA_FACILITIES = "Mfg Trade Power Control Reception Office Dorm Processing Training".split()
+
+
+def _maa_event(code, raw):
+    """Log only fixed labels and bounded counters, never the raw callback."""
+    if code in (0, 1, 3) or code in _MAA_STATES:
+        print("MaaCore event", code)
+    if code not in _MAA_STATES and code not in (20002, 20003):
+        return
+    try:
+        event = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return
+    if not isinstance(event, dict):
+        return
+    chain = event.get("taskchain")
+    if not isinstance(chain, str) or chain not in _MAA_CHAINS:
+        return
+    if code in _MAA_STATES:
+        print("MaaCore", chain, _MAA_STATES[code])
+        return
+    data = event.get("details")
+    if not isinstance(data, dict):
+        return
+    if code == 20002:
+        sub = event.get("subtask")
+        if chain == "Fight" and sub == "ProcessTask" and data.get("task") == "StoneConfirm":
+            print("MaaCore Fight completed the Originium confirmation step")
+        facility = data.get("facility")
+        if chain == "Infrast" and facility in _MAA_FACILITIES and sub == f"Infrast{facility}Task":
+            print("MaaCore Infrast", facility, "completed the facility step")
+    elif chain == "Fight" and event.get("what") == "UseMedicine":
+        count = data.get("count")
+        if type(count) is int and 0 < count <= 9999:
+            print("MaaCore Fight Sanity potions used", count)
+    elif chain == "Fight" and event.get("what") == "StageDrops":
+        times = data.get("cur_times")
+        if type(times) is int and 0 < times <= 99:
+            print("MaaCore Fight battles completed in this batch", times)
+        weekly = data.get("annihilation_weekly_process")
+        if isinstance(weekly, list) and len(weekly) == 2:
+            current, limit = weekly
+            if (
+                type(current) is int
+                and type(limit) is int
+                and 0 <= current <= limit
+                and 0 < limit <= 9999
+            ):
+                suffix = " limit reached" if current == limit else ""
+                print(f"MaaCore Fight weekly Annihilation progress {current}/{limit}{suffix}")
+
+
 def classic(cfg, job):
     with ExitStack() as stack:
         _classic(cfg, job, stack)
@@ -43,8 +100,7 @@ def _classic(cfg, job, stack):
             failures.append(code)
         if code == 3:
             completed.set()
-        if code in (0, 1, 3, 10000, 10001, 10002, 10004):
-            print("MaaCore event", code)
+        _maa_event(code, details)
 
     print("MaaCore", api("GetVersion", text)().decode())
     if not api("SetUserDir", boolean, text)(os.fsencode(Path.cwd())):
