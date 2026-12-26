@@ -44,6 +44,9 @@ pub(super) fn install(db: &Connection) -> Result<()> {
     if !db.column_exists(None, "incidents", "phase")? {
         db.execute_batch("ALTER TABLE incidents ADD COLUMN phase TEXT NOT NULL DEFAULT 'worker'")?;
     }
+    if !db.column_exists(None, "handoffs", "binding")? {
+        db.execute_batch("ALTER TABLE handoffs ADD COLUMN binding BLOB")?;
+    }
     Ok(())
 }
 
@@ -105,10 +108,13 @@ impl Runner {
             && latest == Some(true)
             && !self.busy()
             && self.session.is_none()
-            && self
-                .recovery
-                .as_ref()
-                .is_some_and(|p| p.permits(role, &event, &self.cfg))
+            && let Some(p) = &self.recovery
+            && p.permits(role, &event, &self.cfg)
+            && self.db.query_one::<bool, _, _>(
+                "SELECT EXISTS(SELECT 1 FROM handoffs WHERE id=? AND binding=?)",
+                rusqlite::params![id, p.binding(&self.cfg)?],
+                |r| r.get(0),
+            )?
         {
             event["visual"] = true.into();
         }

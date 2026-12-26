@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
     roles: Vec<String>,
@@ -61,6 +61,13 @@ fn image_data(frame: RgbaImage) -> Result<String> {
 }
 
 impl Recovery {
+    // A sleeping worker may restart with a different device, target list or
+    // reference image. Do not apply new permissions to a previous failure.
+    pub(super) fn binding(&self, cfg: &Value) -> Result<[u8; 32]> {
+        let data = serde_json::to_vec(&(cfg, &self.policy, &self.expected))?;
+        Ok(Sha256::digest(data).into())
+    }
+
     pub(super) fn take(dir: &Path, cfg: &mut Value) -> Result<Option<Self>> {
         let Some(raw) = cfg.as_object_mut().and_then(|c| c.remove("recovery")) else {
             return Ok(None);
@@ -246,8 +253,7 @@ impl super::Runner {
         }
         if !apply {
             let n = self.db.execute(
-                "INSERT INTO handoffs(id,looks) VALUES(?,1)
-                ON CONFLICT(id) DO UPDATE SET looks=looks+1 WHERE looks<3",
+                "UPDATE handoffs SET looks=looks+1 WHERE id=? AND looks<3",
                 [id],
             )?;
             ensure!(n == 1, "observation budget exhausted");

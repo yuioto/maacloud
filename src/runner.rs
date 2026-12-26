@@ -339,6 +339,15 @@ impl Runner {
                     "UPDATE incidents SET phase=? WHERE id=?",
                     [progress.phase(), &w.id],
                 )?;
+                if matches!(state, "failed" | "stalled")
+                    && let Some(policy) = &self.recovery
+                {
+                    tx.execute(
+                        "INSERT INTO handoffs(id,looks,binding)
+                         SELECT id,0,? FROM incidents WHERE id=?",
+                        rusqlite::params![policy.binding(&self.cfg)?, w.id],
+                    )?;
+                }
             }
             if matches!(state, "timed_out" | "stalled") {
                 tx.execute(

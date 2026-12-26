@@ -41,7 +41,7 @@ The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node
 | Node jobs.sqlite | templates | name (primary key), job, label |
 | Node jobs.sqlite | assistant_starts | request (primary key), name, started, run. The claim survives uncertain starts |
 | Node jobs.sqlite | incidents | id, engine, kind, phase, raised, actor, decision, decided, probe, reviewed |
-| Node jobs.sqlite | handoffs | incident id, observation count, selected button and image verification outcome |
+| Node jobs.sqlite | handoffs | incident id, digest of the device settings and recovery policy, observation count, selected button and image verification outcome |
 
 Pairing files are registered by node name. The coordinator keeps only the node name and token hashes for each role. It records the node’s online timestamp on the first poll. The node stores templates, schedule parameters, and logs locally in plaintext, protected by operating system permissions. Each run ID has its own log file. Log requests return encrypted replies. The template list in the UI shows only names and short summaries.
 

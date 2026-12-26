@@ -312,3 +312,54 @@ fn mcp_delivers_cropped_images_and_a_reconcilable_one_shot_result() -> Result<()
     assert_eq!(recent["incident"]["outcome"], "verified");
     Ok(())
 }
+
+#[test]
+#[ignore = "restarts isolated agents against a synthetic ADB screen and real MaaFramework"]
+fn old_failure_cannot_grant_access_to_a_new_device_or_policy() -> Result<()> {
+    let tmp = crate::dir::private()?;
+    let root = tmp.path();
+    let node = Node::new(root, "test")?;
+    grant(root, "test", "assistant")?;
+    let ai = Link::new(
+        &node.url(),
+        &root.join("assistant/test.secret.json"),
+        "assistant",
+    )?;
+    let cfg = configure(&node.local, &["assistant"])?;
+    let start = |settings: &Value| -> Result<_> {
+        fs::write(node.local.join("local.json"), settings.to_string())?;
+        node.start()
+    };
+    let mut worker = start(&cfg)?;
+    let id = fail(&node)?;
+    let incident = json!({"action":"incident"});
+    let look = json!({"action":"observe","id":id});
+    let frame = ai.call(&look)?["data"]["frame"].take();
+    assert!(frame.is_string());
+    worker.stop()?;
+    let commands = fs::read(node.local.join("commands"))?;
+    let mut different = cfg.clone();
+    different["serial"] = "different".into();
+    let mut targets = cfg.clone();
+    targets["recovery"]["buttons"]["dismiss"] = json!([40, 35]);
+    for changed in [different, targets] {
+        let mut replacement = start(&changed)?;
+        assert!(ai.call(&incident)?["data"]["visual"].is_null());
+        assert_eq!(ai.call(&look)?["ok"], false);
+        replacement.stop()?;
+    }
+    assert_eq!(fs::read(node.local.join("commands"))?, commands);
+    let _agent = start(&cfg)?;
+    assert_eq!(ai.call(&incident)?["data"]["visual"], true);
+    assert_eq!(
+        ai.call(&json!({"action":"recover","id":id,"frame":frame,"button":"dismiss"}))?["ok"],
+        false
+    );
+    for _ in 0..2 {
+        assert_eq!(ai.call(&look)?["ok"], true);
+    }
+    assert_eq!(ai.call(&look)?["ok"], false);
+    assert_eq!(node.status()?["incidents"][0]["observations"], 3);
+    assert!(node.local.join("after.png").exists());
+    Ok(())
+}
