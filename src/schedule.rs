@@ -32,6 +32,15 @@ impl Runner {
                         && first + every * (count - 1) <= now + 366 * 86400,
                     "invalid schedule: max one year, minimum interval 60s"
                 );
+                let active: i64 = db.query_one(
+                    "SELECT count(*) FROM schedules WHERE remaining>0",
+                    [],
+                    |r| r.get(0),
+                )?;
+                ensure!(
+                    active < 100,
+                    "The limit of 100 unfinished schedules has been reached. Remove unused schedules first"
+                );
                 let id = encode(random::<16>()?);
                 db.execute(
                     "INSERT INTO schedules(id,next,every,remaining,job,label,grace) VALUES(?,?,?,?,?,?,?)",
@@ -65,7 +74,8 @@ impl Runner {
             _ => {
                 let mut q = db.prepare(
                     "SELECT id,next,every,remaining,last,label,paused,grace FROM schedules
-                     ORDER BY remaining>0 DESC, CASE WHEN remaining>0 THEN next ELSE -next END LIMIT 100",
+                     ORDER BY remaining>0 DESC, CASE WHEN remaining>0 THEN next ELSE -next END
+                     LIMIT max(100,(SELECT count(*) FROM schedules WHERE remaining>0))",
                 )?;
                 let rows = q
                     .query_map([], |r| {
@@ -112,14 +122,14 @@ impl Runner {
             )
             .optional()?;
         if let Some((id, data, next, every, remaining, grace)) = row {
-            let slots = elapsed_slots(next, every, time);
+            let slots = elapsed_slots(next, every, time).min(remaining);
             let latest = next + (slots - 1) * every;
             self.db.execute(
                 "UPDATE schedules SET remaining=max(0,remaining-?1),
                  next=next+every*?1,last='claimed' WHERE id=?2",
-                params![slots.min(remaining), id],
+                params![slots, id],
             )?;
-            let outcome = if slots > remaining || time - latest > grace {
+            let outcome = if time - latest > grace {
                 "missed".into()
             } else {
                 match self.execute(&serde_json::from_str(&data)?) {

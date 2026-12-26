@@ -7,6 +7,40 @@ fn recurring(first: i64) -> Value {
 }
 
 #[test]
+fn final_slot_stays_eligible_until_its_grace_expires() -> Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({}))?;
+    let first = now()? as i64 + 20;
+    let mut request = recurring(first);
+    request["grace"] = 120.into();
+    r.execute(&request)?;
+    // There is no sixth slot. The fifth is still within its own grace.
+    r.due_at(first + 5 * 60 + 30)?;
+    r.due_at(first + 5 * 60 + 35)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["plans"][0]["remaining"], 0);
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(status["plans"][0]["last"], status["runs"][0]["id"]);
+    Ok(())
+}
+
+#[test]
+fn all_live_schedules_remain_manageable() -> Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({}))?;
+    let request = recurring(now()? as i64 + 60);
+    for _ in 0..100 {
+        r.execute(&request)?;
+    }
+    assert!(r.execute(&request).is_err());
+    let plans = r.execute(&json!({"action":"plans"}))?;
+    assert_eq!(plans.as_array().unwrap().len(), 100);
+    r.execute(&json!({"action":"unschedule","id":plans[0]["id"]}))?;
+    r.execute(&request)?;
+    Ok(())
+}
+
+#[test]
 fn catch_up_once_and_skip_expired_windows() -> Result<()> {
     let d = tempdir()?;
     let mut r = Runner::load(d.path(), json!({}))?;
