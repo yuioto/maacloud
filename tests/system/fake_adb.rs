@@ -68,6 +68,8 @@ fn main() -> io::Result<()> {
             "frame.gz"
         };
         io::copy(&mut File::open(dir.join(file))?, &mut io::stdout().lock())?;
+    } else if cmd.starts_with("shell input tap ") && dir.join("after.png").is_file() {
+        fs::rename(dir.join("after.png"),dir.join("frame.png"))?;
     } else if !cmd.contains("shell input ") {
         process::exit(1)
     }

@@ -24,6 +24,8 @@ mod mcp;
 mod network;
 #[path = "system/orphan.rs"]
 mod orphan;
+#[path = "system/recovery.rs"]
+mod recovery;
 #[path = "system/responder.rs"]
 mod responder;
 #[path = "system/seat.rs"]
