@@ -10,6 +10,11 @@ from unittest.mock import Mock, patch
 
 from workers.classic import _maa_event, _pc_fight_rules, _pc_infrast_templates, _pc_rules, classic
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 
 def logged(code, payload):
     buf = io.StringIO()
@@ -104,12 +109,9 @@ class ClassicEvents(unittest.TestCase):
             self.assertEqual(logged(20003, event), [])
 
 
-class PcFightRules(unittest.TestCase):
+class PcRules(unittest.TestCase):
+    @unittest.skipUnless(Image, "Pillow required")
     def test_sort_template_is_temporary_and_preserves_custom_installations(self):
-        try:
-            from PIL import Image
-        except ImportError:
-            self.skipTest("Pillow required")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             overlay = root / "overlay"
@@ -132,6 +134,32 @@ class PcFightRules(unittest.TestCase):
             target = overlay / "resource/template" / rules[name]["template"][1]
             with Image.open(target) as output:
                 self.assertEqual(output.size, (54, 18))
+
+    @unittest.skipUnless(Image, "Pillow required")
+    def test_production_labels_keep_native_threshold_and_click_offset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            overlay = root / "overlay"
+            (overlay / "resource").mkdir(parents=True)
+            src = root / "resource/template/InfrastPic/AddOperator"
+            src.mkdir(parents=True)
+            rules = {}
+            for room, source, expected in (
+                ("Mfg", (312, 41), (296, 39)),
+                ("Trade", (311, 43), (292, 40)),
+            ):
+                label = f"AddOperator{room}Aggressive"
+                file = src / f"{label}.png"
+                Image.new("RGB", source).save(file)
+                _pc_infrast_templates(root, overlay, rules)
+                rule = rules[f"Infrast{label}"]
+                self.assertEqual(set(rule), {"template", "templThreshold"})
+                self.assertEqual(rule["templThreshold"], [0.8, 0.9])
+                self.assertEqual(rule["template"][0], file.name)
+                with Image.open(overlay / "resource/template" / rule["template"][1]) as image:
+                    self.assertEqual(image.size, expected)
+                with Image.open(file) as image:
+                    self.assertEqual(image.size, source)
 
     def test_local_desktop_selection_and_shifted_base_entrance(self):
         cfg = {"maa_backend": "x11"}
