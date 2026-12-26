@@ -79,11 +79,15 @@ impl Link {
                 }
                 *peer = Some(stream.try_clone()?);
             }
-            let result = protocol::exchange(&stream, &mut &*self);
+            if let Err(error) = protocol::exchange(&stream, &mut &*self) {
+                // MaaCore may report a generic connection error as soon as it
+                // sees EOF. Publish the precise guard failure before waking it.
+                let _ = self.failure.set(error.to_string());
+            }
             // Return EOF even while the core is waiting for a frame.
             let _ = stream.shutdown(Shutdown::Both);
             self.view()?.display.release();
-            return result;
+            return Ok(());
         }
         Ok(())
     }
