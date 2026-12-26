@@ -34,7 +34,7 @@ def test(root):
     local = setup(phone)
     local.update(python=sys.executable, video="adb", allow_control=True)
     # Test form and scheduling without dispatching a real game task.
-    local.update(maa=str(phone), maa_tasks=["Fight", "Award"])
+    local.update(maa=str(phone), maa_tasks=["Fight", "Award", "StartUp", "Mall", "Infrast"])
     (phone / "local.json").write_text(json.dumps(local))
     config = root / "agent/home/local.json"
     config.parent.mkdir()
@@ -140,11 +140,43 @@ def test(root):
             wait("capabilities?.controller === 'ADB'")
             assert "Completed" not in page.locator("#runs").inner_text()
             page.select_option("#engine", "maa")
-            assert page.locator("#choices option").count() == 2
+            assert page.locator("#choices option").count() == 6
+            page.select_option("#choices > select", label="CN daily routine")
+            default = json.loads(page.input_value("#params"))["tasks"]
+            assert [t["type"] for t in default] == ["StartUp", "Mall", "Award"]
+            assert not default[1]["params"]["shopping"] and not default[1]["params"]["credit_fight"]
+            assert not default[2]["params"]["recruit"]
+            for label in ["Auto-deploy 1-7 once", "Run Annihilation once", "Rotate base staff"]:
+                page.get_by_label(label).check()
+            combined = json.loads(page.input_value("#params"))["tasks"]
+            assert [t["type"] for t in combined] == [
+                "StartUp",
+                "Fight",
+                "Fight",
+                "Mall",
+                "Infrast",
+                "Award",
+            ]
+            for task, stage in zip(combined[1:3], ("1-7", "Annihilation"), strict=True):
+                p = task["params"]
+                assert p["stage"] == stage and p["times"] == p["series"] == 1
+                assert p["medicine"] == p["stone"] == p["medicine_expire_days"] == 0
+            assert (
+                combined[4]["params"]["mode"] == 0 and combined[4]["params"]["drones"] == "_NotUse"
+            )
+            page.select_option("#choices > select", "Fight")
+            print("classic daily defaults and opt-in battles passed")
             page.get_by_label("Stage").fill("CE-5")
             page.get_by_label("Runs", exact=True).fill("2")
             fight = json.loads(page.input_value("#params"))["tasks"][0]
-            assert fight["params"] == {"stage": "CE-5", "times": 2, "medicine": 0, "stone": 0}
+            assert fight["params"] == {
+                "stage": "CE-5",
+                "times": 2,
+                "medicine": 0,
+                "stone": 0,
+                "medicine_expire_days": 0,
+                "series": 1,
+            }
             page.fill("#timeout", "120")
             page.fill("#recipeName", "日常测试")
             page.click("#saveRecipe")
