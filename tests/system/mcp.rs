@@ -81,7 +81,7 @@ fn stdio_tools_use_the_delegated_path() -> Result<()> {
     writeln!(input, "{}", msg(2, "tools/list", json!({})))?;
     let tools = response()?;
     assert_eq!(tools["id"], 2);
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
     writeln!(input, "{}", call(3, "node_overview", json!({})))?;
     let status = response()?["result"]["structuredContent"].take();
     assert_eq!(status["jobs"], json!(["check"]));
