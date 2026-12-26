@@ -6,6 +6,8 @@ mod adb;
 mod browser;
 #[path = "support/chrome.rs"]
 mod chrome;
+#[path = "system/delegation.rs"]
+mod delegation;
 #[path = "system/desktop.rs"]
 mod desktop;
 #[path = "support/dir.rs"]
