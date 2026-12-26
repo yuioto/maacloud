@@ -1,5 +1,7 @@
 //! Optional MaaCore v6.17.5 regression tests. Each child runs the real worker
 //! against its parent's synthetic rrwl window, without a desktop or a device.
+mod fight;
+
 use super::*;
 use image::{Rgba, RgbaImage, imageops};
 use serde_json::json;
@@ -20,6 +22,7 @@ enum Scene {
     Conflict,
     Defeat,
     Proxy,
+    OneSeven,
 }
 
 fn frame(root: &Path, scene: Scene) -> Result<RgbaImage> {
@@ -55,7 +58,7 @@ fn frame(root: &Path, scene: Scene) -> Result<RgbaImage> {
             let tile = image::open(dir.join("Battle/BattleFlag/PrtsErrorConfirm.png"))?;
             imageops::replace(&mut screen, &tile, 125, 170);
         }
-        Scene::Defeat => {}
+        Scene::Defeat | Scene::OneSeven => {}
     }
     Ok(screen)
 }
@@ -65,11 +68,24 @@ fn worker(root: &Path, scene: Scene) -> Result<()> {
         Scene::Scale | Scene::Covered => (
             "StartUp",
             json!({"client_type":"Official","start_game_enabled":false}),
-            "90%",
+            Some("90%"),
         ),
-        Scene::Conflict => ("Infrast", json!({"mode":0,"facility":["Mfg"]}), "staffing conflict"),
-        Scene::Defeat => ("Fight", json!({"stage":"","times":2}), "Battle failed"),
-        Scene::Proxy => ("Fight", json!({"stage":"","times":1}), "Auto-Deploy error"),
+        Scene::Conflict => (
+            "Infrast",
+            json!({"mode":0,"facility":["Mfg"]}),
+            Some("staffing conflict"),
+        ),
+        Scene::Defeat => ("Fight", json!({"stage":"","times":2}), Some("Battle failed")),
+        Scene::Proxy => (
+            "Fight",
+            json!({"stage":"","times":1}),
+            Some("Auto-Deploy error"),
+        ),
+        Scene::OneSeven => (
+            "Fight",
+            json!({"stage":"1-7","times":1,"series":1,"medicine":0,"medicine_expire_days":0,"stone":0}),
+            None,
+        ),
     };
     let cfg =
         json!({"maa":root,"maa_tasks":[task],"maa_backend":"rrwl","socket":"rrwl.sock","window":1});
@@ -85,10 +101,20 @@ fn worker(root: &Path, scene: Scene) -> Result<()> {
                 rules["FightBegin"] = json!({"next":["Fight@FightMissionFailed"]});
                 rules["FightMissionFailed"]["algorithm"] = json!("JustReturn");
             }
+            Scene::OneSeven => {
+                // Start on the episode map. Leave Stage1-7 OCR and every
+                // battle decision intact, skipping only the real battle wait.
+                rules["StageBegin"] = json!({"next":[]});
+                rules["1-7"] = json!({"sub":[]});
+                rules["StartButton2WaitTime"] = json!({"postDelay":0});
+            }
             _ => {}
         }
         rules
     });
+    let Some(expected) = expected else {
+        return result;
+    };
     let error = result.err().context("MaaCore failed to stop")?;
     ensure!(
         error.to_string().contains(expected),
@@ -97,7 +123,13 @@ fn worker(root: &Path, scene: Scene) -> Result<()> {
     Ok(())
 }
 
-fn serve(listener: UnixListener, child: &mut Child, screen: &[u8], covered: usize) -> Result<()> {
+fn serve(
+    listener: UnixListener,
+    child: &mut Child,
+    screen: &[u8],
+    covered: usize,
+    mut battle: Option<fight::Battle>,
+) -> Result<()> {
     let start = Instant::now();
     let mut guard = None;
     let mut frames = 0;
@@ -113,6 +145,9 @@ fn serve(listener: UnixListener, child: &mut Child, screen: &[u8], covered: usiz
                 if let Some(status) = child.try_wait()? {
                     ensure!(status.success(), "MaaCore worker exited with {status}");
                     ensure!(frames > covered, "worker never saw the test scene");
+                    if let Some(battle) = battle {
+                        battle.finish(child)?;
+                    }
                     return Ok(());
                 }
                 thread::sleep(Duration::from_millis(5));
@@ -136,9 +171,21 @@ fn serve(listener: UnixListener, child: &mut Child, screen: &[u8], covered: usiz
             }
             (Some("read"), Some("/windows/1/frame.rgba")) if guard.is_some() => {
                 frames += 1;
-                if frames <= covered { &blank } else { screen }
+                if let Some(battle) = &mut battle {
+                    battle.capture()
+                } else if frames <= covered {
+                    &blank
+                } else {
+                    screen
+                }
             }
-            (Some("write"), _) => bail!("unexpected window input"),
+            (Some("write"), Some("/windows/1/input")) if guard.is_some() => {
+                battle
+                    .as_mut()
+                    .context("unexpected window input")?
+                    .input(req["data"].as_str().context("invalid input")?)?;
+                &[]
+            }
             _ => bail!("unexpected rrwl request"),
         };
         conn.write_all(&[0])?;
@@ -154,7 +201,7 @@ fn check(scene: Scene) -> Result<()> {
         return worker(&root, scene);
     }
 
-    // Do not load five copies of the OCR models at once under parallel libtest.
+    // Do not load multiple copies of the OCR models at once under parallel libtest.
     static ONE_CORE: Mutex<()> = Mutex::new(());
     let _lock = ONE_CORE.lock().unwrap();
     let temp = tempfile::Builder::new()
@@ -164,6 +211,11 @@ fn check(scene: Scene) -> Result<()> {
     let listener = UnixListener::bind(dir.join("rrwl.sock"))?;
     listener.set_nonblocking(true)?;
     let screen = frame(&root, scene)?;
+    let battle = if matches!(scene, Scene::OneSeven) {
+        Some(fight::Battle::new(&root)?)
+    } else {
+        None
+    };
     // Hide the home screen through the first capture and PlayTools handshake.
     let covered = if matches!(scene, Scene::Covered) {
         3
@@ -185,9 +237,13 @@ fn check(scene: Scene) -> Result<()> {
         .env("HOME", dir)
         .env("TMPDIR", dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(if battle.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .spawn()?;
-    let result = serve(listener, &mut child, &screen, covered);
+    let result = serve(listener, &mut child, &screen, covered, battle);
     if result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
@@ -223,4 +279,10 @@ fn defeat() -> Result<()> {
 #[ignore = "requires MAA_ROOT for MaaCore v6.17.5"]
 fn proxy() -> Result<()> {
     check(Scene::Proxy)
+}
+
+#[test]
+#[ignore = "requires MAA_ROOT for MaaCore v6.17.5"]
+fn one_seven() -> Result<()> {
+    check(Scene::OneSeven)
 }
