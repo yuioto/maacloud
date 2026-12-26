@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MaaCloud · Node console</title>
+<link rel="stylesheet" href="/style.css">
+<header><nav><b><i>M</i> MaaCloud</b><small>Local signing client</small>
+<label>Node <select id="nodes"></select></label><span id="online">Connecting</span></nav></header>
+<main>
+<section class="title"><div><small>WORKSPACE</small><h1>Node console</h1></div>
+<button id="refresh">Refresh ↻</button></section>
+<p id="alert" role="status" hidden></p>
+<div class="cols">
+<article><h2>New task</h2>
+<label>Engine<select id="engine">
+<option value="mock">Mock task</option><option value="maa">Classic MAA</option>
+<option value="maafw">MaaFramework · PI v2</option><option value="inspect">Inspect resources</option>
+</select></label>
+<div id="choices"></div>
+<label>Parameters<textarea spellcheck="false" id="params" rows="7"></textarea></label>
+<details><summary>Schedule</summary>
+<label>First run<input type="datetime-local" id="first"></label>
+<label>Interval in minutes (0 runs once)<input id="interval" type="number" min="0" value="0"></label>
+<label>Run count<input id="count" type="number" min="1" max="365" value="1"></label>
+</details>
+<div class="actions"><button class="primary" id="start">▶ Start task</button><button id="schedule">Save schedule</button></div>
+</article>
+<div>
+<article><div class="bar"><h2>Live view</h2><span id="media">Disconnected</span></div>
+<div class="screen"><span id="idle">Choose Watch or Take control to connect directly</span><video id="video" muted autoplay playsinline tabindex="0" hidden></video></div>
+<div class="actions"><button id="view">Watch</button><button id="control">Take control</button><button id="disconnect" disabled>Disconnect</button></div>
+</article>
+<article><div class="bar"><h2>Run history</h2><span id="busy"></span></div>
+<div id="runs">No runs yet</div></article>
+</div></div>
+<article id="plansBox" hidden><h2>Schedules</h2><div id="plans"></div></article>
+<article id="logs" hidden><div class="bar"><h2>Task log</h2><button id="hide">Close</button></div><pre id="log"></pre></article>
+<footer>ML-DSA-65 · ML-KEM-768 / Commands and responses are signed and decrypted locally</footer>
+</main>
+<script src="/app.js"></script>
+</html>

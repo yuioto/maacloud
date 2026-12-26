@@ -7,6 +7,7 @@ use maacloud::{
 use std::path::Path;
 const HELP: &str = "maacloud provision ROOT NODE
 maacloud serve RELAY_DIR [BIND]
+maacloud ui URL CLIENT_DIR [PORT]
 maacloud agent URL AGENT_PROFILE
 maacloud call URL CLIENT_PROFILE JSON
 maacloud seen URL CLIENT_PROFILE";
@@ -18,6 +19,8 @@ fn main() -> Result<()> {
         ["provision", root, name] => provision(Path::new(root), name)?,
         ["serve", root] => serve(Path::new(root), "127.0.0.1:8080")?,
         ["serve", root, bind] => serve(Path::new(root), bind)?,
+        ["ui", url, root] => maacloud::ui::start(url, Path::new(root), 8787)?,
+        ["ui", url, root, port] => maacloud::ui::start(url, Path::new(root), port.parse()?)?,
         ["agent", url, path] => agent::run(url, Path::new(path))?,
         ["call", url, path, raw] => {
             let req = if *raw == "-" {

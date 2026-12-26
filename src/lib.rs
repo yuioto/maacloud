@@ -218,3 +218,4 @@ pub mod http;
 pub mod identity;
 pub mod queue;
 pub mod runner;
+pub mod ui;

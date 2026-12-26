@@ -39,6 +39,7 @@ pub fn listen(
                         ("X-Content-Type-Options", "nosniff"),
                         ("Referrer-Policy", "no-referrer"),
                         ("X-Frame-Options", "DENY"),
+                        ("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
                     ] {
                         response.add_header(Header::from_bytes(k, v).unwrap());
                     }
