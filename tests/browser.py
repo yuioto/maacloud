@@ -94,12 +94,14 @@ def test(root):
             page.wait_for_selector("#choices select")
             page.click("#start")
             page.wait_for_selector('#runs .row:has-text("Completed")')
+            assert "maafw · Click" in page.locator("#runs").inner_text()
             page.click('#runs button:text("Log")')
             wait("document.querySelector('#log').textContent.includes('completed Inspect')")
             page.click("#hide")
             page.click("#control")
             wait("document.querySelector('#video').videoWidth > 0")
             wait("channel?.readyState === 'open'")
+            assert page.is_disabled("#start")
             page.locator("#video").click(position={"x": 12, "y": 12})
 
             def send_key(state):
@@ -130,6 +132,7 @@ def test(root):
             page.fill("#first", time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 1800)))
             page.click("#schedule")
             page.wait_for_selector("#plans .row")
+            assert "maa · Fight" in page.locator("#plans").inner_text()
             page.click("#plans button")
             page.wait_for_selector("#plansBox", state="hidden")
             print("classic form and schedule passed")

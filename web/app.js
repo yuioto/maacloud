@@ -48,6 +48,13 @@ function row(parent, ...elements) {
 }
 const states = {running:'Running', succeeded:'Completed', cancelled:'Stopped', failed:'Failed', unknown:'Unknown'};
 const when = n => new Date(n * 1000).toLocaleString('en-GB', {hour12:false});
+function logButton(id, text='Log') {
+  return button(text, async () => {
+    $('log').textContent = (await call({action:'log',id})).log || 'No output yet';
+    $('logs').hidden = false;
+    $('logs').scrollIntoView({behavior:'smooth'});
+  });
+}
 async function refresh() {
   if (!selected || refreshing) return;
   refreshing = true;
@@ -64,25 +71,23 @@ async function refresh() {
     capabilities=data;
     if (!peer) mediaState(false,'Disconnected');
     current = data.runs.find(r => r.state === 'running');
-    $('busy').textContent = current ? 'Running' : data.busy ? 'In control' : 'Idle';
+    $('busy').textContent = manual ? 'In control' : current ? 'Running' : data.busy ? 'In control' : 'Idle';
     $('runs').replaceChildren();
     if (!data.runs.length) $('runs').textContent = 'No runs yet';
     for (const r of data.runs) {
-      const operations = [button('Log', async () => {
-        $('log').textContent = (await call({action:'log',id:r.id})).log || 'No output yet';
-        $('logs').hidden = false;
-        $('logs').scrollIntoView({behavior:'smooth'});
-      })];
+      const operations = [logButton(r.id)];
       if (r.state === 'running') operations.push(button('Stop', async () => {
         await call({action:'stop',id:r.id}); await refresh();
       }));
-      row($('runs'), element('strong', r.engine), element('span',when(r.started)), element('span',states[r.state]), ...operations);
+      row($('runs'), element('strong', r.label||r.engine), element('span',when(r.started)), element('span',states[r.state]), ...operations);
     }
     $('plansBox').hidden = !data.plans.length;
     $('plans').replaceChildren();
     for (const p of data.plans) {
-      row($('plans'), element('strong',p.remaining ? when(p.next) : 'Finished'),
-          p.remaining + ' left', p.last || '', button('Remove',async () => {
+      const status = {claimed:'Claimed',failed:'Failed to start',missed:'Missed'};
+      const last = p.last ? status[p.last] || logButton(p.last,'Last log') : '';
+      row($('plans'), element('strong',p.label||'Schedule'), p.remaining ? when(p.next) : 'Finished',
+          p.remaining + ' left', last, button('Remove',async () => {
             await call({action:'unschedule',id:p.id}); await refresh();
           }));
     }
@@ -256,6 +261,8 @@ function send(event) {
   if (manual && channel?.readyState==='open') channel.send(JSON.stringify(event));
 }
 function mediaState(running, text) {
+  if (manual) $('busy').textContent='In control';
+  $('start').disabled = Boolean(manual);
   $('nodes').disabled = running;
   $('view').disabled = running || !capabilities?.video;
   $('control').disabled = running || !capabilities?.video || !capabilities.control;
@@ -274,7 +281,10 @@ async function closePeer() {
   screenVideo.hidden = true;
   $('idle').hidden = false;
   mediaState(false, 'Disconnected');
-  if (id) await call({action:'disconnect',id}, node);
+  if (id) {
+    await call({action:'disconnect',id}, node);
+    await refresh();
+  }
 }
 async function connect(control) {
   notice();
