@@ -119,6 +119,34 @@ async function refresh() {
   }
 }
 const params = obj => { $('params').value = JSON.stringify(obj,null,2); };
+function dailyTasks(fields, allowed, settings) {
+  const group=element('fieldset','');
+  group.append(element('legend','Run in this order'));
+  fields.className='options';
+  fields.append(group, element('small','Uses natural Sanity only. Annihilation may consume a Proxy Card. Check the weekly limit in the game.'));
+  const entries=[];
+  function step(type, title, checked, options=settings[type]) {
+    if (!allowed.includes(type)) return;
+    const box=element('input','');
+    box.type='checkbox';
+    box.checked=checked;
+    box.onchange=update;
+    const label=element('label','');
+    label.append(box,title);
+    group.append(label);
+    entries.push({box,task:{type,params:options}});
+  }
+  function update() {
+    params({tasks:entries.filter(e=>e.box.checked).map(e=>e.task)});
+  }
+  step('StartUp','Wake the CN client',true);
+  step('Fight','Auto-deploy 1-7 once',false);
+  step('Fight','Run Annihilation once',false,{...settings.Fight,stage:'Annihilation'});
+  step('Mall','Visit friends and collect credits without shopping',true);
+  step('Infrast','Rotate base staff without using drones',false);
+  step('Award','Claim daily and weekly rewards',true);
+  update();
+}
 function renderClassic() {
   const tasks = capabilities?.maa_tasks || [];
   params({tasks:[]});
@@ -131,18 +159,24 @@ function renderClassic() {
   const select=element('select','');
   const fields=element('div','');
   for (const name of tasks) select.add(new Option(labels[name] ? labels[name]+' · '+name : name,name));
+  if (tasks.includes('StartUp') && tasks.includes('Award'))
+    select.add(new Option('CN daily routine',''));
   const label = desktop ? 'MaaCore · Running '+capabilities.maa_backend+' window' : 'MaaCore · Allowed tasks';
   $('choices').replaceChildren(element('label',label),select,fields);
   select.onchange=()=>{
     fields.replaceChildren();
+    fields.className='';
     const type=select.value;
     const defaults={
-      Fight:{stage:'1-7',times:1,medicine:0,stone:0},
+      Fight:{stage:'1-7',times:1,series:1,medicine:0,medicine_expire_days:0,stone:0},
       StartUp:{client_type:'Official',start_game_enabled:!desktop},
-      Recruit:{select:[4,5,6],confirm:[],times:0},
-      Infrast:{facility:['Mfg','Trade','Control','Power','Reception','Office','Dorm']},
-      Mall:{shopping:false}
+      Recruit:{select:[4,5,6],confirm:[],times:0,refresh:false,set_time:false,expedite:false},
+      Infrast:{mode:0,facility:['Mfg','Trade','Control','Power','Reception','Office','Dorm'],
+        drones:'_NotUse',replenish:false,reception_send_clue:false,reception_clue_exchange:false},
+      Mall:{visit_friends:true,shopping:false,credit_fight:false,force_shopping_if_credit_full:false},
+      Award:{award:true,mail:false,recruit:false}
     };
+    if (!type) return dailyTasks(fields,tasks,defaults);
     const settings=defaults[type] || {};
     const show=()=>params({tasks:[{type,params:settings}]});
     function field(key,title,numeric=false) {
