@@ -1,19 +1,17 @@
 """Test local X11 capture and directed input on a private rrwl + Xwayland display."""
 
+import json
 import os
 import select
 import socket
 import struct
 import subprocess as sp
-import sys
 import tempfile
 import time
-import unittest
 from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-import numpy as np
 from Xlib import X, display, xauth
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,123 +103,27 @@ def drain(connection):
     return [event for event in events if event.type != X.MappingNotify]
 
 
-class DirectedWindow(unittest.TestCase):
-    def test_window_extending_beyond_output(self):
-        with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
-            from workers.x11 import X11Window
-
-            target = window(connection, -40, "Overhang", 0x648512)
-            connection.sync()
-            with closing(X11Window({"x11": {"title": "Overhang"}})) as view:
-                self.assertEqual(view.capture().shape, (240, 320, 4))
-                target.clear_area()
-                gc = target.create_gc(foreground=0xE7A250)
-                target.fill_rectangle(gc, 0, 0, 24, 24)
-                connection.sync()
-                frame = view.capture()
-                self.assertEqual(frame[8, 8].tolist(), [231, 162, 80, 255])
-                self.assertEqual(frame[80, 80].tolist(), [100, 133, 18, 255])
-                target.unmap()
-                target.map()
-                connection.sync()
-                with self.assertRaisesRegex(RuntimeError, "changed"):
-                    view.capture()
-
-    def test_pinned_window_and_geometry(self):
-        with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
-            from workers.x11 import X11Window
-
-            title = "Duplicate title"
-            target = window(connection, 80, title, 0xA42326)
-            target.set_wm_class("fixture", "First")
-            target.change_property(
-                connection.intern_atom("_NET_WM_PID"), connection.intern_atom("CARDINAL"), 32, [7]
-            )
-            other = window(connection, 540, title, 0xCB4508)
-            connection.sync()
-            cfg = {"x11": {"title": title, "class": "First", "pid": 7, "id": target.id}}
-            for key, wrong in (
-                ("title", "Duplicate"),
-                ("class", "Second"),
-                ("pid", 8),
-                ("id", other.id),
-            ):
-                with self.assertRaises(RuntimeError):
-                    X11Window({"x11": {**cfg["x11"], key: wrong}})
-            with closing(X11Window(cfg)) as view:
-                self.assertEqual(view.capture()[80, 80].tolist(), [0xA4, 0x23, 0x26, 255])
-                target.configure(width=321)
-                connection.sync()
-                with self.assertRaisesRegex(RuntimeError, "changed"):
-                    view.capture()
-
-    def test_capture_and_input(self):
-        with isolated_display() as connection, patch.object(sys, "path", [str(ROOT), *sys.path]):
-            from workers.x11 import X11Window
-
-            title = "Unique title"
-            target = window(connection, 80, title, 0x124386)
-            other = window(connection, 540, "Other", 0xCB4508)
-            connection.sync()
-            for win in (target, other):
-                self.assertEqual(win.get_attributes().map_state, X.IsViewable)
-            cfg = {"x11": {"title": title}}
-            with closing(X11Window(cfg)) as viewer:
-                frame = viewer.capture()
-                self.assertEqual(frame.shape, (240, 320, 4))
-                self.assertEqual(frame.dtype, np.uint8)
-                self.assertEqual(frame[60, 120].tolist(), [0x12, 0x43, 0x86, 255])
-                with self.assertRaises(PermissionError):
-                    viewer.motion(20, 30)
-                with self.assertRaises(PermissionError):
-                    viewer.press("button", 272, True)
-
-            cfg["x11"]["input"] = True
-            with closing(X11Window(cfg)) as control:
-                control.motion(20, 30)
-                control.press("button", 272, True)
-                control.press("button", 272, False)
-                control.press("button", 272, True)
-                control.release()
-                events = drain(connection)
-                self.assertEqual(
-                    [e.type for e in events],
-                    [X.MotionNotify] + [X.ButtonPress, X.ButtonRelease] * 2,
-                )
-                for e in events:
-                    self.assertTrue(e.send_event)
-                    self.assertEqual(e.window.id, target.id)
-                    self.assertEqual((e.event_x, e.event_y), (20, 30))
-                self.assertTrue(all(e.detail == 1 for e in events[1:]))
-                control.press("key", 30, True)
-                control.release()
-                keys = drain(connection)
-                self.assertEqual([e.type for e in keys], [X.KeyPress, X.KeyRelease])
-                self.assertTrue(all(e.window.id == target.id and e.detail == 38 for e in keys))
-                with self.assertRaises(ValueError):
-                    control.motion(320, 0)
-
-                other.set_wm_name(title)
-                connection.sync()
-                with self.assertRaises(RuntimeError):
-                    X11Window(cfg)
-                other.unmap()
-                connection.sync()
-                with closing(X11Window(cfg)) as unique:
-                    self.assertEqual(unique.capture()[60, 120].tolist(), [0x12, 0x43, 0x86, 255])
-                other.map()
-                # The other window now matches. Existing handles must never switch targets.
-                for change in (lambda: target.set_wm_name("Renamed"), target.destroy):
-                    change()
-                    connection.sync()
-                    with self.assertRaises(RuntimeError):
-                        control.capture()
-                    with self.assertRaises(RuntimeError):
-                        control.motion(20, 30)
-            with self.assertRaises(RuntimeError):
-                control.capture()
-            self.assertFalse(drain(connection))
+def native_test():
+    if "MAACLOUD_LIB_TEST" in os.environ:
+        return Path(os.environ["MAACLOUD_LIB_TEST"]).resolve()
+    args = ["cargo", "test", "--locked", "--lib", "--release", "--no-run", "--message-format=json"]
+    built = sp.check_output(args, cwd=ROOT, text=True)
+    for line in built.splitlines():
+        target = json.loads(line)
+        if target.get("executable") and target["target"]["name"] == "maacloud":
+            return Path(target["executable"])
+    raise RuntimeError("missing test executable")
 
 
 if __name__ == "__main__":
-    unittest.main()
+    binary = native_test()
+    with isolated_display():
+        name = "native::display::x11::tests::pinned_x11_windows"
+        out = sp.check_output(
+            [binary, "--ignored", "--exact", name],
+            env=dict(os.environ, MAACLOUD_TEST_X11="1"),
+            timeout=30,
+            text=True,
+        )
+        assert "1 passed" in out, out
+        print(out)
