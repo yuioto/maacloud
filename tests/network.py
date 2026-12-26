@@ -30,10 +30,14 @@ def test(root):
         url = "http://" + relay.stderr.readline().strip().split()[-1]
         agent = launch(["agent", url, root / "agent" / profile])
         assert "ready" in agent.stderr.readline()
+        duplicate = sp.run(
+            [exe, "agent", url, root / "agent" / profile], capture_output=True, timeout=5
+        )
+        assert duplicate.returncode != 0 and b"already running" in duplicate.stderr
 
         def call(**req):
             out = sp.check_output(
-                [exe, "call", url, root / "client" / profile, json.dumps(req)], timeout=10
+                [exe, "call", url, root / "client" / profile, json.dumps(req)], timeout=18
             )
             return json.loads(out)["data"]
 
@@ -49,6 +53,34 @@ def test(root):
             assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             for cmd, reply in db.execute("SELECT command,reply FROM packets"):
                 assert b"PRIVATE-MARKER" not in cmd and b"finished" not in reply
+        plan = call(
+            action="schedule",
+            first=int(time.time()) + 3,
+            job={"action": "start", "engine": "mock", "seconds": 0.1},
+        )
+        stop(relay)
+        # Read local results before restarting the relay. A queued network
+        # dispatch cannot satisfy this assertion.
+        until = time.monotonic() + 18
+        with sqlite3.connect(root / "agent/test/jobs.sqlite") as jobs:
+            while time.monotonic() < until:
+                row = jobs.execute(
+                    "SELECT runs.id,runs.state FROM schedules JOIN runs ON runs.id=schedules.last "
+                    "WHERE schedules.id=? AND remaining=0",
+                    (plan["id"],),
+                ).fetchone()
+                if row and row[1] == "succeeded":
+                    break
+                time.sleep(0.15)
+            else:
+                raise AssertionError("offline schedule did not finish")
+        addr = url.removeprefix("http://")
+        relay = launch(["serve", root / "relay", addr])
+        assert addr in relay.stderr.readline()
+        status = call(action="status")
+        assert status["plans"][0]["last"] == status["runs"][0]["id"] == row[0]
+        assert len(status["runs"]) == 3
+        print("exclusive agent, offline execution and relay restart passed")
         print("network smoke passed")
     finally:
         if agent:
