@@ -47,10 +47,7 @@ def classic(cfg, job):
             print("MaaCore resources ready")
             return
         tasks = job["tasks"]
-        allowed = cfg.get(
-            "maa_tasks",
-            ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "Roguelike", "Reclamation"],
-        )
+        allowed = cfg["maa_tasks"]
         if not tasks or any(t["type"] not in allowed for t in tasks):
             raise ValueError("task outside local policy")
         mode = cfg.get("maa_touch_mode", "adb")

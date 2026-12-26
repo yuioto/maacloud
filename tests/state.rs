@@ -73,3 +73,27 @@ fn offline_plan_claim_survives_restart() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn local_task_policy_is_checked_before_queueing() -> anyhow::Result<()> {
+    let d = tempdir()?;
+    let cfg = json!({"maa":"test","serial":"fixture","maa_tasks":["Award"]});
+    let mut r = Runner::load(d.path(), cfg)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["maa_tasks"], json!(["Award"]));
+    let mut req = json!({"action":"schedule","first":now()?+15,
+        "job":{"action":"start","engine":"maa","tasks":[{"type":"Fight"}]}});
+    assert!(r.execute(&req).is_err());
+    req["job"]["tasks"] = json!([{"type":"Award","params":[]}]);
+    assert!(r.execute(&req).is_err());
+    req["job"]["tasks"] = json!([{"type":"Award","params":{}}]);
+    r.execute(&req)?;
+    assert_eq!(
+        r.execute(&json!({"action":"plans"}))?
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    Ok(())
+}

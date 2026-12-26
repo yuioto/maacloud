@@ -130,7 +130,28 @@ pub struct Runner {
     pub(crate) db: rusqlite::Connection,
 }
 impl Runner {
-    pub fn load(dir: &Path, cfg: Value) -> Result<Self> {
+    pub fn load(dir: &Path, mut cfg: Value) -> Result<Self> {
+        ensure!(cfg.is_object(), "local.json must be an object");
+        if cfg["maa"].is_string() {
+            if cfg.get("maa_tasks").is_none() {
+                cfg["maa_tasks"] = json!([
+                    "Fight",
+                    "StartUp",
+                    "Recruit",
+                    "Infrast",
+                    "Mall",
+                    "Award",
+                    "Roguelike",
+                    "Reclamation"
+                ]);
+            }
+            ensure!(
+                cfg["maa_tasks"].as_array().is_some_and(|a| a
+                    .iter()
+                    .all(|s| s.as_str().is_some_and(|name| !name.is_empty()))),
+                "maa_tasks must contain task names"
+            );
+        }
         fs::create_dir_all(dir)?;
         #[cfg(unix)]
         {
@@ -245,13 +266,39 @@ impl Runner {
                     "Set the ADB serial in local.json on the node first"
                 );
             }
-            ensure!(
-                req["tasks"]
+            if let Some(preset) = req.get("preset") {
+                ensure!(
+                    target == "maafw"
+                        && preset.as_str().is_some_and(|s| !s.is_empty())
+                        && req.get("tasks").is_none(),
+                    "Select a single PI preset on its own"
+                );
+            } else {
+                let tasks = req["tasks"]
                     .as_array()
-                    .is_some_and(|tasks| !tasks.is_empty())
-                    || (target == "maafw" && req["preset"].is_string()),
-                "Select a task or preset"
-            );
+                    .filter(|v| !v.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("Select a task or preset"))?;
+                for task in tasks {
+                    let (kind, args) = if target == "maa" {
+                        ("type", "params")
+                    } else {
+                        ("name", "option")
+                    };
+                    ensure!(
+                        !field(task, kind)?.is_empty()
+                            && task.get(args).is_none_or(Value::is_object),
+                        "Invalid task name or parameter format"
+                    );
+                    if target == "maa" {
+                        ensure!(
+                            self.cfg["maa_tasks"]
+                                .as_array()
+                                .is_some_and(|a| a.contains(&task["type"])),
+                            "Node has not authorized this MaaCore task"
+                        );
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -317,7 +364,8 @@ impl Runner {
                     "runs":rows,"busy":self.busy(),
                     "maa":self.cfg["maa"].is_string(),"maafw":self.cfg["project"].is_string(),
                     "video":self.cfg["video"],"control":self.cfg["allow_control"]==true,
-                    "controller":self.cfg["controller"],"adb":self.cfg["serial"].is_string()
+                    "maa_tasks": self.cfg["maa_tasks"],
+                    "controller":self.cfg["controller"],"adb":self.cfg["serial"].as_str().is_some_and(|s| !s.is_empty())
                 }))
             }
             "log" => {
