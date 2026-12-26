@@ -14,5 +14,7 @@ if job["engine"] == "mock":
     print("finished")
 elif job["engine"] == "maa" or (job["engine"] == "inspect" and job.get("target") == "maa"):
     classic(local, job)
+elif job["engine"] in ("maafw", "inspect"):
+    framework(local, job)
 else:
     raise ValueError("engine unavailable")

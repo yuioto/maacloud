@@ -137,6 +137,12 @@ impl Runner {
                     concat!(
                         include_str!("../workers/classic.py"),
                         "\n",
+                        include_str!("../workers/pi.py"),
+                        "\n",
+                        include_str!("../workers/display.py"),
+                        "\n",
+                        include_str!("../workers/framework.py"),
+                        "\n",
                         include_str!("../workers/run.py")
                     ),
                     &self.cfg,
