@@ -1,5 +1,14 @@
 ## Protocol boundaries
 
+* [Optional agent grants](agents.md) use separate signing and encryption
+  identities. Verify authority from the node's pinned key. Treat routing
+  hints and model output as untrusted. Isolate the responder service
+  from the relay and never install a client profile on either service.
+* Model assistance and visual recovery are separate opt-ins. Permitted
+  screen crops leave the node in delegated mode. The recipient can read
+  or retain them. Prefer observation only, restrict regions to non-sensitive
+  content and never grant account, purchase or confirmation targets.
+  The same pixels can have different meanings in different game states.
 * Pin the sender's ML-DSA-65 verification key locally. Provision the intended
   recipient's ML-KEM-768 key over a trusted channel. Each endpoint needs
   separate signing and encryption keys. Use unique keys per node.

@@ -10,6 +10,8 @@ The Rust workspace contains the main MaaCloud program and a launcher library tha
 | src/identity.rs, src/lib.rs, src/inbox.rs | Offline pairing, encryption, signature verification, and node-side deduplication |
 | src/http.rs, src/queue.rs | HTTP protocol, short-lived message delivery, heartbeats, and leases |
 | src/agent.rs, src/runner.rs, src/schedule.rs, src/templates.rs | Exclusive node access, process management, offline schedules, and templates |
+| src/mcp.rs, src/responder.rs, src/responder/ | Delegated MCP tools, managed incident response and offline model inference |
+| src/native/progress.rs, src/runner/incidents.rs, src/runner/recovery.rs | Engine progress, one-shot response authorization and bounded visual handoff |
 | src/ui.rs, web/ | Trusted local signing service and embedded web UI |
 | crates/game-launcher, src/runner/game.rs | Local launch settings, process ownership, and window reuse |
 | src/native/mod.rs | Child process entry point, node liveness monitoring, and device locking |
@@ -30,12 +32,15 @@ The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node
 
 | Owner | Table | Keys and fields |
 |---|---|---|
-| Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time) |
+| Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time), attention (optional incident hint) |
 | Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, fetched, encrypted command, encrypted reply |
 | Node inbox.sqlite | processed_commands | id (primary key), expires. Committed with FULL synchronization before execution |
 | Node jobs.sqlite | runs | id (primary key), engine, state, started, ended, label |
 | Node jobs.sqlite | schedules | id (primary key), next, every, remaining, job, last, label, paused, grace |
 | Node jobs.sqlite | templates | name (primary key), job, label |
+| Node jobs.sqlite | assistant_starts | request (primary key), name, started, run. The claim survives uncertain starts |
+| Node jobs.sqlite | incidents | id, engine, kind, phase, raised, actor, decision, decided, probe, reviewed |
+| Node jobs.sqlite | handoffs | incident id, observation count, selected button and image verification outcome |
 
 Pairing files are registered by node name. The coordinator keeps only the node name and token hashes for each role. It records the node’s online timestamp on the first poll. The node stores templates, schedule parameters, and logs locally in plaintext, protected by operating system permissions. Each run ID has its own log file. Log requests return encrypted replies. The template list in the UI shows only names and short summaries.
 
@@ -51,6 +56,8 @@ The coordinator accepts `POST /v1/{node}/{operation}` with the caller’s role-s
 | poll | Node | Empty | One command with a 10-second lease, or empty |
 | reply | Node | Signed and encrypted reply | Empty |
 | result | Client | Ticket ID | Matching reply, or empty |
+| {assistant,responder}/submit, {assistant,responder}/result | Corresponding delegate | Same encrypted wire format and ticket IDs | Same queue with identity-specific reply encryption |
+| responder/attention | Responder | Empty | A pending-work hint. Only a verified incident can authorize a response |
 | seen | Client | Empty | Last poll time, only a hint that the node is online |
 
 1. The client generates a random 16-byte ID and sets a validity period of up to 60 seconds. For each packet it performs a fresh ML-KEM-768 encapsulation, encrypts the request with ChaCha20-Poly1305, then signs it with ML-DSA-65.
