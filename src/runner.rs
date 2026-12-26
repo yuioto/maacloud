@@ -80,7 +80,7 @@ pub struct Runner {
     pub dir: PathBuf,
     pub cfg: Value,
     running: Option<Worker>,
-    db: rusqlite::Connection,
+    pub(crate) db: rusqlite::Connection,
 }
 impl Runner {
     pub fn load(dir: &Path, cfg: Value) -> Result<Self> {
@@ -92,6 +92,7 @@ impl Runner {
         }
         let db = rusqlite::Connection::open(dir.join("jobs.sqlite"))?;
         db.execute_batch("PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY,next INTEGER,every INTEGER,remaining INTEGER,job TEXT,last TEXT);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,engine TEXT,state TEXT,started INTEGER,ended INTEGER);
         UPDATE runs SET state='unknown' WHERE state='running';")?;
         Ok(Self {
@@ -125,6 +126,7 @@ impl Runner {
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
         match field(req, "action")? {
+            "schedule" | "unschedule" | "plans" => self.schedule(req),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;

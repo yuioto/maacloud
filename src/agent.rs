@@ -30,7 +30,7 @@ pub fn run(url: &str, profile: &Path) -> Result<()> {
     let mut backoff = 1;
     let mut pending: Option<(u64, Vec<u8>)> = None;
     loop {
-        runner.tick()?;
+        runner.due()?;
         if let Some((expires, ref reply)) = pending {
             if now()? >= expires || link.post("reply", reply).is_ok() {
                 pending = None;
