@@ -21,7 +21,7 @@ def test(root):
     (local / "local.json").write_text(json.dumps(cfg))
     booting = local / "booting"
     booting.touch()
-    # Instrument only the temporary fake ADB. Its parent is the Python worker.
+    # Instrument only the temporary fake ADB. Its parent is the isolated native worker.
     with Path(cfg["adb"]).open("a") as script:
         script.write('\nPath(__file__).with_name(str(os.getppid()) + ".pid").touch()\n')
 

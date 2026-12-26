@@ -11,74 +11,58 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-script = "\n".join(
-    (root / f"workers/{name}.py").read_text()
-    for name in (
-        "x11",
-        "display",
-        "viewport",
-        "playtools",
-        "staffing",
-        "classic",
-        "pi",
-        "framework",
-        "run",
-    )
-)
+exe = Path(os.getenv("MAACLOUD", root / "target/debug/maacloud")).resolve()
 
 
-def worker(cwd, cfg, job):
+def worker(cwd, cfg, job, *, expect_error=None):
+    request = dict(local=cfg, job=dict(action="start", **job), id="test")
     result = sp.run(
-        [sys.executable, "-I", "-u", "-c", script],
+        [exe, "__worker", str(os.getpid())],
         cwd=cwd,
-        input=json.dumps({"local": cfg, "job": job}).encode(),
-        timeout=45,
+        process_group=0,
+        input=json.dumps(request).encode(),
+        stdout=sp.PIPE,
+        stderr=sp.STDOUT,
+        timeout=60,
     )
-    assert result.returncode == 0, f"engine exited with status {result.returncode}"
+    text = result.stdout.decode(errors="replace")
+    if expect_error:
+        assert result.returncode != 0 and expect_error in text, text[-1200:]
+    else:
+        assert result.returncode == 0, f"engine exited {result.returncode} {text[-1200:]}"
+    return text
 
 
 def interrupted_input(directory, cfg):
-    # The session owner disappears without a finally block. The compositor
-    # must release both the modifier and the pointer grab.
-    hold = (
-        (root / "workers/display.py").read_text()
-        + """
-import sys
-display = Display(json.load(sys.stdin))
-display.motion(15, 15)
-display.press("button", 272, True)
-display.press("key", 42, True)
-os.kill(os.getpid(), 9)
+    # Occupy the seat outside the node and crash without releasing held input.
+    # Two separate calls must not share an input lease. A probe may still view.
+    hold = """
+import json, os, signal, socket, sys
+def send(request):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sys.argv[1])
+    s.sendall(json.dumps(request).encode() + b"\\n")
+    assert s.recv(5) == bytes(5)
+    return s
+lease = send(dict(op="guard", window=1))
+for event in ("motion 15 15", "button 272 down", "key 42 down"):
+    send(dict(op="write", path="/windows/1/input",data=event)).close()
+print("ready", flush=True)
+signal.pause()
 """
+    child = sp.Popen(
+        [sys.executable, "-I", "-c", hold, cfg["socket"]], cwd=directory, stdout=sp.PIPE
     )
-    result = sp.run(
-        [sys.executable, "-I", "-c", hold],
-        cwd=directory,
-        input=json.dumps(cfg).encode(),
-        timeout=10,
-    )
-    assert result.returncode == -signal.SIGKILL
-    sys.path.insert(0, str(root))
-    from workers.display import Display
-
-    owner = Display(cfg)
+    task = {"engine": "maafw", "tasks": [{"name": "Click"}]}
     try:
-        owner.motion(15, 15)
-        observer = Display(cfg)
-        try:
-            assert observer.mapped()  # Viewing does not claim the input guard.
-            try:
-                observer.guard_input()
-            except RuntimeError as error:
-                assert "window input is busy" in str(error)
-            else:
-                raise AssertionError("two controllers acquired the same window")
-        finally:
-            observer.close()
-        owner.press("key", 42, True)
-        owner.press("button", 272, True)
+        assert child.stdout.readline().strip() == b"ready"
+        worker(directory, cfg, {"engine": "inspect", "target": "rrwl"})
+        worker(directory, cfg, task, expect_error="window input is busy")
     finally:
-        owner.close()
+        child.kill()
+        child.wait(timeout=4)
+    assert child.returncode == -signal.SIGKILL
+    worker(directory, cfg, task)
     print("abrupt input disconnect passed")
 
 
@@ -144,7 +128,12 @@ def test_windows(directory):
             pi["task"] = [{"name": "Click", "entry": "Inspect"}]
             pi["resource"][0]["path"].append(str(root / "tests/fixture/resource"))
             (project / "interface.json").write_text(json.dumps(pi))
-            cfg.update(project=str(project), controller="Wlroots", trust_agents=True)
+            cfg.update(
+                project=str(project),
+                controller="Wlroots",
+                framework_dir=str(src / "maafw"),
+                trust_agents=True,
+            )
             worker(directory, cfg, {"engine": "maafw", "tasks": [{"name": "Click"}]})
     finally:
         for process in (app, server):
@@ -163,6 +152,6 @@ if __name__ == "__main__":
             worker(
                 directory,
                 {"project": os.environ["MAAEND_ROOT"], "controller": "ADB"},
-                {"engine": "inspect"},
+                {"engine": "inspect", "target": "maafw"},
             )
         test_windows(directory)

@@ -4,7 +4,6 @@ import json
 import os
 import socket
 import subprocess as sp
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -23,7 +22,6 @@ def test(root, connection):
     connection.sync()
     drain(connection)
     cfg = dict(
-        python=sys.executable,
         x11=dict(title=title, input=True),
         video="x11",
         allow_control=True,

@@ -4,7 +4,6 @@ import json
 import os
 import socket
 import subprocess as sp
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -32,7 +31,7 @@ def test(root):
     phone = root / "agent/phone"
     phone.mkdir()
     local = setup(phone)
-    local.update(python=sys.executable, video="adb", allow_control=True)
+    local.update(video="adb", allow_control=True)
     # Test form and scheduling without dispatching a real game task.
     local.update(maa=str(phone), maa_tasks=["Fight", "Award", "StartUp", "Mall", "Infrast"])
     (phone / "local.json").write_text(json.dumps(local))
@@ -41,7 +40,6 @@ def test(root):
     config.write_text(
         json.dumps(
             dict(
-                python=sys.executable,
                 video="rrwl",
                 allow_control=True,
                 project=str(Path("tests/fixture").resolve()),

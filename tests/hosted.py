@@ -4,7 +4,6 @@ import json
 import os
 import sqlite3
 import subprocess as sp
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -18,7 +17,7 @@ def test(root):
     local = root / "agent/night"
     local.mkdir()
     cfg = setup(local)
-    cfg.update(python=sys.executable, maa=os.environ["MAA_ROOT"], maa_tasks=["Custom"])
+    cfg.update(maa=os.environ["MAA_ROOT"], maa_tasks=["Custom"])
     (local / "local.json").write_text(json.dumps(cfg))
     profile = "night.secret.json"
     relay = launch(["serve", root / "relay", "127.0.0.1:0"])
