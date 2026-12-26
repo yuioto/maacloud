@@ -33,6 +33,8 @@ def test(root):
     phone.mkdir()
     local = setup(phone)
     local.update(python=sys.executable, video="adb", allow_control=True)
+    # Test form and scheduling without dispatching a real game task.
+    local.update(maa=str(phone), maa_tasks=["Fight", "Award"])
     (phone / "local.json").write_text(json.dumps(local))
     config = root / "agent/home/local.json"
     config.parent.mkdir()
@@ -118,6 +120,19 @@ def test(root):
             page.select_option("#nodes", "phone")
             wait("capabilities?.controller === 'ADB'")
             assert "Completed" not in page.locator("#runs").inner_text()
+            page.select_option("#engine", "maa")
+            assert page.locator("#choices option").count() == 2
+            page.get_by_label("Stage").fill("CE-5")
+            page.get_by_label("Runs", exact=True).fill("2")
+            fight = json.loads(page.input_value("#params"))["tasks"][0]
+            assert fight["params"] == {"stage": "CE-5", "times": 2, "medicine": 0, "stone": 0}
+            page.click("summary")
+            page.fill("#first", time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 1800)))
+            page.click("#schedule")
+            page.wait_for_selector("#plans .row")
+            page.click("#plans button")
+            page.wait_for_selector("#plansBox", state="hidden")
+            print("classic form and schedule passed")
             page.select_option("#engine", "maafw")
             page.fill("#choices input", "42")
             page.click("#start")
