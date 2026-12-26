@@ -19,6 +19,8 @@ def manifest(root):
     pi = jsonc(root / "interface.json")
     if pi.get("interface_version") != 2:
         raise ValueError("ProjectInterface v2 required")
+    pi.setdefault("option", {})
+    pi.setdefault("task", [])
     loaded = set()
     def many(x):
         return x if isinstance(x, list) else [x]
