@@ -26,7 +26,7 @@ The database uses SQLite in WAL mode. All timestamps are Unix seconds. Each node
 | Owner | Table | Keys and fields |
 |---|---|---|
 | Coordinator relay.sqlite | nodes | node (primary key), seen (last poll time) |
-| Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, encrypted command, encrypted reply |
+| Coordinator relay.sqlite | packets | Composite primary key (node, id), expires, lease, fetched, encrypted command, encrypted reply |
 | Node inbox.sqlite | processed_commands | id (primary key), expires. Committed with FULL synchronization before execution |
 | Node jobs.sqlite | runs | id (primary key), engine, state, started, ended, label |
 | Node jobs.sqlite | schedules | id (primary key), next, every, remaining, job, last, label, paused, grace |
@@ -49,9 +49,9 @@ The coordinator accepts `POST /v1/{node}/{operation}` with the caller’s role-s
 | seen | Client | Empty | Last poll time, only a hint that the node is online |
 
 1. The client generates a random 16-byte ID and sets a validity period of up to 60 seconds. For each packet it performs a fresh ML-KEM-768 encapsulation, encrypts the request with ChaCha20-Poly1305, then signs it with ML-DSA-65.
-2. The coordinator queues requests by node. Each node can have up to 64 unexpired tickets, including tickets with replies. Later requests trigger cleanup of expired data.
+2. The coordinator queues requests by node, keeping up to 64 unexpired tickets per node. It marks a ticket as fetched the first time result returns a nonempty reply. When the queue is full, a new request can replace the oldest ticket for that node whose reply has already been returned. This prevents frequent status checks from filling the queue. Tickets for running requests and replies awaiting collection remain until they expire. If all 64 tickets must be kept, the coordinator rejects new requests. Database upgrades treat existing tickets as unread.
 3. The node verifies the signature with its locally pinned public key, checks the time and decrypted contents, records the ID durably, then executes the command according to local policy. A crash can leave a command unexecuted. After a timeout, the client should check the status first.
-4. The node signs the encrypted result using a separate domain for replies. The client checks the node signature, decrypted contents, time, and complete original ticket. Long tasks return a run ID first. Query status and logs separately.
+4. The node signs the encrypted result using a separate domain for replies. The client checks the node signature, decrypted contents, time, and complete original ticket. The fetched flag only means that the coordinator handled a read request. It cannot confirm that the client received the response. If a reply is lost, check the run history first to avoid duplicate actions. Long tasks return a run ID first. Query status and logs separately.
 5. Video connections use the same encrypted requests to exchange SDP, with authorization bound to the DTLS fingerprint. Media and input travel directly between the browser and the node. See [security boundaries](security.md).
 
 ## Roadmap
