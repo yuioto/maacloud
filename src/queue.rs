@@ -71,9 +71,13 @@ impl Queue {
         CREATE TABLE IF NOT EXISTS packets(
             node TEXT NOT NULL,id TEXT NOT NULL,expires INTEGER NOT NULL,
             lease INTEGER DEFAULT 0,command BLOB NOT NULL,reply BLOB,
+            fetched INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY(node,id));
         CREATE INDEX IF NOT EXISTS expiry ON packets(expires);",
         )?;
+        if !db.column_exists(None, "packets", "fetched")? {
+            db.execute_batch("ALTER TABLE packets ADD COLUMN fetched INTEGER NOT NULL DEFAULT 0")?;
+        }
         Ok(Self(db))
     }
     pub fn exchange(&mut self, node: &str, op: &str, body: &[u8], now: i64) -> Result<Vec<u8>> {
@@ -83,15 +87,28 @@ impl Queue {
         match op {
             "submit" => {
                 let (raw, expiry) = route(DOMAIN, body, now)?;
+                let id = encode(raw);
+                let tx = db.transaction()?;
                 let n: i64 =
-                    db.query_row("SELECT count(*) FROM packets WHERE node=?", [node], |r| {
+                    tx.query_row("SELECT count(*) FROM packets WHERE node=?", [node], |r| {
                         r.get(0)
                     })?;
-                ensure!(n < 64, "queue full");
-                db.execute(
+                if n >= 64 {
+                    // Status polling must not crowd out a stop request. Only
+                    // recycle a reply already served to this node's client.
+                    let freed = tx.execute(
+                        "DELETE FROM packets WHERE rowid=(
+                         SELECT rowid FROM packets WHERE node=? AND id<>?
+                         AND fetched=1 AND reply IS NOT NULL ORDER BY rowid LIMIT 1)",
+                        params![node, id],
+                    )?;
+                    ensure!(freed == 1, "queue full");
+                }
+                tx.execute(
                     "INSERT INTO packets(node,id,expires,command) VALUES(?,?,?,?)",
-                    params![node, encode(raw), expiry, body],
+                    params![node, id, expiry, body],
                 )?;
+                tx.commit()?;
             }
             "poll" => {
                 db.execute(
@@ -123,7 +140,8 @@ impl Queue {
             "result" => {
                 result = db
                     .query_row(
-                        "SELECT reply FROM packets WHERE node=? AND id=? AND reply IS NOT NULL",
+                        "UPDATE packets SET fetched=1
+                         WHERE node=? AND id=? AND reply IS NOT NULL RETURNING reply",
                         params![node, std::str::from_utf8(body)?],
                         |r| r.get(0),
                     )
