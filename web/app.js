@@ -129,3 +129,59 @@ async function init() {
 }
 init().catch(e => notice(e.message));
 setInterval(() => refresh().catch(e => notice(e.message)), 6000);
+
+function renderCatalog() {
+  const select = element('select','');
+  const fields = element('div','');
+  const items = [...project.tasks,...project.presets];
+  items.forEach((t,i) => select.add(new Option((i>=project.tasks.length?'Preset · ':'')+(t.label||t.name),i)));
+  $('choices').replaceChildren(element('label',project.name+' · '+project.controller),select,fields);
+  function choose() {
+    const t = items[Number(select.value)];
+    fields.replaceChildren();
+    if (!t) return;
+    if (Number(select.value)>=project.tasks.length) return params({preset:t.name});
+    const values = Object.create(null);
+    function paint() {
+      const active = Object.create(null);
+      fields.replaceChildren();
+      const seen = new Set();
+      function add(name) {
+        const opt = project.options[name];
+        if (!opt || seen.has(name)) return;
+        seen.add(name);
+        const label = opt.label || name;
+        const show = () => params({tasks:[{name:t.name,option:active}]});
+        if (opt.inputs || opt.hotkeys) {
+          const group = values[name] ||= Object.create(null);
+          for (const spec of opt.inputs || opt.hotkeys) {
+            const input = element('input','');
+            input.value = group[spec.name] ?? spec.default ?? '';
+            input.oninput = () => { group[spec.name]=input.value; active[name]=group; show(); };
+            fields.append(element('label',spec.label || label),input);
+          }
+          if (Object.keys(group).length) active[name]=group;
+        } else {
+          const input = element('select','');
+          input.multiple = opt.type==='checkbox';
+          const chosen = values[name] ?? opt.default_case ?? (input.multiple ? [] : opt.cases[0].name);
+          const list = Array.isArray(chosen) ? chosen : [chosen];
+          for (const c of opt.cases) input.add(new Option(c.label||c.name,c.name,false,list.includes(c.name)));
+          input.onchange = () => {
+            values[name] = input.multiple ? Array.from(input.selectedOptions,x=>x.value) : input.value;
+            paint();
+          };
+          fields.append(element('label',label),input);
+          if (name in values) active[name]=chosen;
+          for (const c of opt.cases) if (list.includes(c.name)) (c.option||[]).forEach(add);
+        }
+        (opt.option||[]).forEach(add);
+      }
+      (t.option||[]).forEach(add);
+      params({tasks:[{name:t.name,option:active}]});
+    }
+    paint();
+  }
+  select.onchange=choose;
+  choose();
+}

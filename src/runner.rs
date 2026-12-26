@@ -123,10 +123,40 @@ impl Runner {
         self.running = None;
         Ok(())
     }
+    fn catalog(&self) -> Result<Value> {
+        ensure!(self.cfg["project"].is_string(), "No local PI project configured");
+        let mut cmd = Command::new(self.cfg["python"].as_str().unwrap_or("python3"));
+        let mut p = cmd
+            .args([
+                "-I",
+                "-c",
+                concat!(
+                    include_str!("../workers/pi.py"),
+                    "\n",
+                    include_str!("../workers/catalog.py")
+                ),
+            ])
+            .current_dir(&self.dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        p.stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&self.cfg)?)?;
+        let out = p.wait_with_output()?;
+        ensure!(
+            out.status.success() && out.stdout.len() < 900_000,
+            "PI catalog unavailable"
+        );
+        Ok(serde_json::from_slice(&out.stdout)?)
+    }
     pub fn execute(&mut self, req: &Value) -> Result<Value> {
         self.tick()?;
         match field(req, "action")? {
             "schedule" | "unschedule" | "plans" => self.schedule(req),
+            "catalog" => self.catalog(),
             "start" => {
                 ensure!(!self.busy(), "instance busy");
                 let engine = field(req, "engine")?;

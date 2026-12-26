@@ -1,0 +1,29 @@
+import sys
+cfg = json.load(sys.stdin)
+root = Path(cfg["project"])
+pi = manifest(root)
+lang = pi.get("languages", {}).get(cfg.get("language", "zh_cn"))
+labels = jsonc(root / lang) if lang else {}
+ctrl = cfg["controller"]
+res = cfg.get("resource", pi["resource"][0]["name"])
+
+
+def subset(item):
+    out = {k: item[k] for k in ("name", "default", "default_case", "type", "option") if k in item}
+    key = item.get("label", "")
+    out["label"] = labels.get(key.lstrip("$"), item.get("name", ""))
+    for child in ("cases", "inputs", "hotkeys"):
+        if child in item:
+            out[child] = [subset(x) for x in item[child]]
+    return out
+
+
+def available(x):
+    return active(x, ctrl, res)
+
+
+print(json.dumps({"name": pi["name"], "controller": ctrl,
+                  "tasks": [subset(t) for t in pi["task"] if available(t)],
+                  "presets": [subset(p) for p in pi.get("preset", [])],
+                  "options": {k: subset(v) for k, v in pi.get("option", {}).items() if available(v)}},
+                 ensure_ascii=False))
