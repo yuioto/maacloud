@@ -2,6 +2,8 @@
 
 #[path = "system/adb.rs"]
 mod adb;
+#[path = "system/browser.rs"]
+mod browser;
 #[path = "support/chrome.rs"]
 mod chrome;
 #[path = "system/desktop.rs"]

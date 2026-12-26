@@ -130,11 +130,15 @@ impl Node {
         Ok(())
     }
 
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
     pub fn launch(&self, binary: &Path) -> Result<Process> {
         Process::start(
             Command::new(binary)
                 .arg("agent")
-                .arg(format!("http://{}", self.addr))
+                .arg(self.url())
                 .arg(&self.agent),
         )
     }
@@ -157,7 +161,7 @@ impl Node {
         let mut call = Process::start(
             Command::new(exe())
                 .arg("call")
-                .arg(format!("http://{}", self.addr))
+                .arg(self.url())
                 .arg(&self.client)
                 .arg("-")
                 .stdin(input)
