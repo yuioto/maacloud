@@ -1,7 +1,70 @@
 """MaaFramework host. Only explicitly trusted local projects may launch agents."""
-import os
+import json
 import subprocess
 from pathlib import Path
+
+
+def program_path(root, name, cfg):
+    if not cfg.get("trust_agents"):
+        raise PermissionError("local trust_agents required for project subprocesses")
+    # PATH interpreters require a specific operator-supplied absolute mapping.
+    if name in cfg.get("interpreters", {}):
+        path = Path(cfg["interpreters"][name])
+        if path.is_absolute():
+            return path
+        raise ValueError("local interpreter path must be absolute")
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("program outside trusted project")
+    return path
+
+
+def prepare(root, pi, cfg, controller, resource, selections):
+    for step in pi["pretask"]:
+        if not active(step, controller, resource):
+            continue
+        name = step.get("name", step["exec"])
+        if name not in selections:
+            continue
+        if name not in cfg.get("allow_pretasks", []):
+            raise PermissionError("pre-task needs local approval: " + name)
+        args = [program_path(root, step["exec"], cfg), *step.get("args", [])]
+        chosen = selections.get(name, {})
+        values = {}
+
+        def collect(key):
+            spec = pi["option"][key]
+            if key in values or not active(spec, controller, resource):
+                return
+            kind = spec.get("type", "select")
+            if kind in ("input", "hotkey"):
+                value = {x["name"]: x.get("default", "") for x in
+                         spec.get("inputs", spec.get("hotkeys", []))}
+                value.update(chosen.get(key, {}))
+            else:
+                fallback = [] if kind == "checkbox" else spec["cases"][0]["name"]
+                value = chosen.get(key, spec.get("default_case", fallback))
+            values[key] = value
+            if "cases" in spec:
+                for selected in value if isinstance(value, list) else [value]:
+                    for child in named(spec["cases"], selected).get("option", []):
+                        collect(child)
+            for child in spec.get("option", []):
+                collect(child)
+
+        for key in step.get("option", []):
+            collect(key)
+        if step.get("option"):
+            args.append(json.dumps(values, ensure_ascii=False, separators=(",", ":")))
+        # Do not include the arguments in failures or logs.
+        try:
+            status = subprocess.run(args, cwd=root, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=60, check=False).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            raise RuntimeError("pre-task could not run: " + name) from None
+        if status:
+            raise RuntimeError("pre-task failed: " + name)
 
 
 def framework(cfg, job):
@@ -27,11 +90,17 @@ def framework(cfg, job):
     if job["engine"] == "inspect":
         print("resources ready")
         return
-    items = named(pi["preset"], job["preset"])["task"] if "preset" in job else job["tasks"]
+    selected = named(pi["preset"], job["preset"]) if "preset" in job else {}
+    items = selected["task"] if selected else job["tasks"]
     plan = [resolve(pi, controller, resource, t, job.get("global", {})) for t in items
             if t.get("enabled", True)]
     if not plan:
         raise ValueError("empty task list")
+    selection = job.get("pretask", {})
+    if "pretask" in selected:
+        selection = {t["name"]: t.get("option", {}) for t in selected["pretask"]
+                     if t.get("enabled", True)}
+    prepare(root, pi, cfg, controller, resource, selection)
     display = None
     if cfg.get("backend") == "rrwl" or ctrl["type"] == "RRWL":
         display = Display(cfg)
@@ -61,9 +130,7 @@ def framework(cfg, job):
             client.set_timeout(15000)
             if not client.bind(bundle):
                 raise RuntimeError("agent bind")
-            program = (root / spec["child_exec"]).resolve()
-            if not program.is_relative_to(root):
-                raise ValueError("agent outside project")
+            program = program_path(root, spec["child_exec"], cfg)
             children.append(subprocess.Popen([program, *spec.get("child_args", []), client.identifier],
                                              cwd=root, stdin=subprocess.DEVNULL))
             if not client.connect():
