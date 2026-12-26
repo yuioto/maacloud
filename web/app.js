@@ -99,8 +99,13 @@ async function refresh() {
         await call({action:p.paused?'resume':'pause',id:p.id});
         await refresh();
       }) : '';
+      const skip = p.remaining && !p.paused ? button('Skip once', async()=>{
+        if (!confirm('Skip the run at '+when(p.next)+'? This counts as one run. Future times stay the same.')) return;
+        await call({action:'skip',id:p.id,next:p.next});
+        await refresh();
+      }) : '';
       row($('plans'), element('strong',p.label||'Schedule'), !p.remaining?'Finished':p.paused?'Paused':when(p.next),
-          p.remaining + ' left', last, toggle, button('Remove',async () => {
+          p.remaining + ' left', last, skip, toggle, button('Remove',async () => {
             await call({action:'unschedule',id:p.id}); await refresh();
           }));
     }

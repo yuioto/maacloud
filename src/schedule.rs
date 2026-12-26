@@ -48,6 +48,21 @@ impl Runner {
                 )?;
                 Ok(json!({"id":id}))
             }
+            "skip" => {
+                let id = field(req, "id")?;
+                let next = req["next"]
+                    .as_i64()
+                    .ok_or_else(|| anyhow::anyhow!("missing next"))?;
+                // Bind the signed request to exactly the occurrence shown to
+                // the user. A late or repeated click cannot skip another one.
+                let n = db.execute(
+                    "UPDATE schedules SET remaining=remaining-1,next=next+every
+                     WHERE id=?1 AND next=?2 AND remaining>0 AND paused=0",
+                    params![id, next],
+                )?;
+                ensure!(n == 1, "This schedule has changed. Refresh and try again");
+                Ok(json!({"skipped":next}))
+            }
             "pause" | "resume" => {
                 let id = field(req, "id")?;
                 let paused = req["action"] == "pause";

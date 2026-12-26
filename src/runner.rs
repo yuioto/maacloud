@@ -395,7 +395,7 @@ impl Runner {
         self.tick()?;
         match field(req, "action")? {
             "offer" | "disconnect" => self.session(req),
-            "schedule" | "unschedule" | "plans" | "pause" | "resume" => self.schedule(req),
+            "schedule" | "unschedule" | "plans" | "pause" | "resume" | "skip" => self.schedule(req),
             "templates" | "template_save" | "template_get" | "template_delete" => {
                 self.template(req)
             }

@@ -41,6 +41,28 @@ fn all_live_schedules_remain_manageable() -> Result<()> {
 }
 
 #[test]
+fn skip_is_bound_to_one_visible_occurrence_and_survives_restart() -> Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({}))?;
+    let first = now()? as i64 + 120;
+    let id = r.execute(&recurring(first))?["id"].clone();
+    let skip = json!({"action":"skip","id":id,"next":first});
+    r.execute(&skip)?;
+    assert!(r.execute(&skip).is_err());
+    drop(r);
+    let mut r = Runner::load(d.path(), json!({}))?;
+    r.due_at(first)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["plans"][0]["next"], first + 60);
+    assert_eq!(status["plans"][0]["remaining"], 4);
+    assert!(status["runs"].as_array().unwrap().is_empty());
+    r.due_at(first + 60)?;
+    let status = r.execute(&json!({"action":"status"}))?;
+    assert_eq!(status["runs"].as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn catch_up_once_and_skip_expired_windows() -> Result<()> {
     let d = tempdir()?;
     let mut r = Runner::load(d.path(), json!({}))?;
