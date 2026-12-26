@@ -74,6 +74,7 @@ async function refresh() {
     }
     const data = await call({action:'status'});
     capabilities=data;
+    recipes(data.templates||[]);
     if (!peer) mediaState(false,'Disconnected');
     current = data.runs.find(r => r.state === 'running');
     $('busy').textContent = manual ? 'In control' : current ? 'Running' : data.busy ? 'In control' : 'Idle';
@@ -180,6 +181,52 @@ function job() {
   return request;
 }
 action($('start'), async () => {await call(job()); await refresh();});
+function recipes(items, selectedName=$('recipes').value) {
+  $('recipeList').hidden=!items.length;
+  $('recipes').replaceChildren(...items.map(t=>new Option(t.name+' · '+t.label,t.name)));
+  if (items.some(t=>t.name===selectedName)) $('recipes').value=selectedName;
+}
+action($('saveRecipe'), async()=>{
+  const name=$('recipeName').value.trim();
+  if (!name) throw Error('Enter a recipe name.');
+  const replace=Array.from($('recipes').options).some(item=>item.value===name);
+  if (replace && !confirm('Replace recipe “'+name+'”? Existing schedules will stay the same.')) return;
+  await call({action:'template_save',name,replace,job:job()});
+  recipes(await call({action:'templates'}),name);
+});
+function editRecipe(request) {
+  const {engine,timeout,action:op,...body}=request;
+  if (op!=='start') throw Error('Invalid recipe');
+  $('engine').value=engine;
+  $('timeout').value=timeout??'';
+  $('choices').replaceChildren(element('label','Recipe loaded. Review the parameters.'),
+    button('Reset form',changeEngine));
+  params(body);
+  $('params').focus();
+}
+action($('loadRecipe'), async()=>{
+  const name=$('recipes').value;
+  editRecipe(await call({action:'template_get',name}));
+  $('recipeName').value=name;
+});
+action($('appendRecipe'), async()=>{
+  const base=job();
+  const extra=await call({action:'template_get',name:$('recipes').value});
+  if (base.engine!==extra.engine || !Array.isArray(base.tasks) || !Array.isArray(extra.tasks)
+      || base.preset || extra.preset || base.global || extra.global || base.pretask || extra.pretask) {
+    throw Error('Append requires task lists for the same engine without presets, global options or pre-tasks.');
+  }
+  base.tasks.push(...extra.tasks);
+  editRecipe(base);
+  $('recipeName').value='';
+});
+action($('deleteRecipe'),async()=>{
+  const name=$('recipes').value;
+  if (!confirm('Delete recipe “'+name+'”? Existing schedules will stay the same.')) return;
+  await call({action:'template_delete',name});
+  recipes(await call({action:'templates'}));
+  if ($('recipeName').value===name) $('recipeName').value='';
+});
 $('daily').onclick=()=>{
   $('interval').value='1440';
   $('count').value='30';
@@ -201,6 +248,8 @@ $('engine').onchange = () => changeEngine().catch(e => notice(e.message));
 async function selectNode() {
   selected = $('nodes').value;
   current = project = capabilities = null;
+  recipes([]);
+  $('recipeName').value='';
   $('engine').value = 'mock';
   $('timeout').value=$('first').value='';
   $('interval').value=0;

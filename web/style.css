@@ -28,6 +28,10 @@ select,input,textarea{display:block;width:100%;margin-top:5px;color:#1a333e}
 textarea,pre{font:14px/1.55 ui-monospace,monospace;background:#f6f9fa;resize:vertical}
 pre{padding:14px;overflow:auto;max-height:380px;white-space:pre-wrap;overflow-wrap:anywhere}
 .actions{margin-top:18px;flex-wrap:wrap}
+.save{display:flex;gap:8px;align-items:center;margin:12px 0}
+.save input{min-width:0;margin:0}
+.save button{flex:none}
+#recipeList small{display:block;margin-top:10px;letter-spacing:normal}
 .screen{margin:16px 0;display:grid;place-items:center;min-height:155px;background:#102832;color:#b8d2d7;border-radius:10px;overflow:hidden}
 video{width:100%;max-height:65vh;object-fit:contain;touch-action:none}
 video:focus{outline:3px solid #3dd9b1;outline-offset:-3px}

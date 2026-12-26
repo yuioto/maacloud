@@ -36,6 +36,14 @@
 </article>
 <article><div class="bar"><h2>Run history</h2><span id="busy"></span></div>
 <div id="runs">No runs yet</div></article>
+<article><div class="bar"><h2>Recipes</h2><span>Saved on this node</span></div>
+<div class="save"><input id="recipeName" maxlength="48" aria-label="Recipe name" placeholder="Recipe name"><button id="saveRecipe">Save recipe</button></div>
+<div id="recipeList" hidden>
+<select aria-label="Saved recipes" id="recipes"></select>
+<div class="actions"><button id="loadRecipe">Load</button><button id="appendRecipe">Append steps</button><button id="deleteRecipe">Delete</button></div>
+<small>Load to edit parameters. Appending keeps the current time limit. Existing schedules stay the same.</small>
+</div>
+</article>
 </div></div>
 <article id="plansBox" hidden><h2>Schedules</h2><div id="plans"></div></article>
 <article id="logs" hidden><div class="bar"><h2>Task log</h2><button id="hide">Close</button></div><pre id="log"></pre></article>
