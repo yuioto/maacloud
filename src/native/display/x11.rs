@@ -282,3 +282,6 @@ impl X11 {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
