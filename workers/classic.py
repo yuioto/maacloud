@@ -225,6 +225,26 @@ def _pc_rules(cfg, job, version):
         return {}
     tasks = {t["type"] for t in job["tasks"]}
     rules = _pc_fight_rules() if "Fight" in tasks else {}
+    if "Award" in tasks:
+        # A missed inactive tab otherwise causes ten blind taps on the daily page.
+        rules["DailyTask"] = {
+            "algorithm": "OcrDetect",
+            "text": ["日常任务"],
+            "roi": [466, 10, 213, 60],
+            "rectMove": [0, 0, 0, 0],
+            "action": "ClickSelf",
+            "postDelay": 900,
+            "next": ["ReceiveAward", "WeeklyTask"],
+        }
+        rules["WeeklyTask"] = {
+            "algorithm": "OcrDetect",
+            "text": ["周常任务"],
+            "roi": [650, 10, 260, 60],
+            "action": "ClickSelf",
+            "postDelay": 900,
+            "next": ["ReceiveAward", "Stop"],
+        }
+        rules["CloseTaskAwardDouble"] = {"next": ["AwardFinished", "WeeklyTask"]}
     if "Infrast" in tasks:
         # Home-screen parallax can put the left edge outside the default ROI.
         # If recognition still fails, don't fall back to changing the theme.

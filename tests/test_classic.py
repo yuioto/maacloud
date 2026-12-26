@@ -136,6 +136,17 @@ class ClassicEvents(unittest.TestCase):
 
 
 class PcRules(unittest.TestCase):
+    def test_desktop_reward_tabs_use_separate_labels_and_stop_repeated_dismissals(self):
+        job = {"engine": "maa", "tasks": [{"type": "Award"}]}
+        rules = _pc_rules({"maa_backend": "rrwl"}, job, "v6.17.5")
+        daily, weekly = rules["DailyTask"], rules["WeeklyTask"]
+        self.assertEqual(daily["text"], ["日常任务"])
+        self.assertEqual(weekly["text"], ["周常任务"])
+        self.assertEqual(daily["rectMove"], [0, 0, 0, 0])
+        self.assertEqual(weekly["next"], ["ReceiveAward", "Stop"])
+        self.assertEqual(rules["CloseTaskAwardDouble"]["next"], ["AwardFinished", "WeeklyTask"])
+        self.assertFalse(_pc_rules({"maa_backend": "adb"}, job, "v6.17.5"))
+
     def test_stop_before_confirmation_only_for_automatic_desktop_shifts(self):
         cfg = {"maa_backend": "rrwl"}
         job = {"engine": "maa", "tasks": [{"type": "Infrast", "params": {"mode": 0}}]}
