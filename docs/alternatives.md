@@ -26,7 +26,7 @@ Public cloud phones deserve separate consideration. For example, [Taoxin’s End
 
 - Useful references include ordered custom tasks and run summaries in [maa-cli](https://docs.maa.plus/zh-cn/manual/cli/usage.html) and dynamic configuration and scheduling in [MFAAvalonia](https://github.com/MaaXYZ/MFAAvalonia/blob/master/README.md). The dashboard shows a preview of task parameters, run duration, and logs. Multiple-selection limits and merge order follow [PI v2](https://maafw.com/docs/3.3-ProjectInterfaceV2/).
 - [herclyon1/maa](https://github.com/herclyon1/maa) shows a personal deployment that runs several tools with AUTO-MAS, reads their results, and reports them. The node relies on engine callbacks or task results to determine success. Starting the process alone is insufficient.
-- [Wolf](https://github.com/games-on-whales/wolf) and [Neko](https://github.com/m1k1o/neko) demonstrate containerized desktop streaming and remote control from a browser. They offer useful comparisons for display and input handling. Currently rrwl uses software rendering, and the browser connects directly to the node. Hardware codecs and multi-user sharing are outside the current scope.
+- [Wolf](https://github.com/games-on-whales/wolf) and [Neko](https://github.com/m1k1o/neko) demonstrate containerized desktop streaming and remote control from a browser. They offer useful comparisons for display and input handling. rrwl defaults to software rendering with optional GPU compositing, and the browser connects directly to the node. Hardware codecs and multi-user sharing are outside the current scope.
 
 ## What MaaCloud can automate today
 

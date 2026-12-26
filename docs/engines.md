@@ -54,6 +54,8 @@ Start the game locally on the node first. For X11 or XWayland, the Agent must sh
 2. If multiple windows share the same title, add class, pid, or id to x11 to narrow the match. The last two are integers and may change after a restart. The node refuses to act unless it can identify a single visible window. The session pins the window and stops using it if its size, title, class, or process ID changes. Remote requests cannot supply window selectors.
 3. After verification, set `"input":true` on the node to allow window tasks. Browser takeover also requires `"allow_control":true`. Restart the Agent after editing local.json. The node sends events directly to the window without moving the host pointer or changing focus. Some applications ignore these events. A dedicated display session is safer because X11 clients supply their own titles and PIDs, which cannot authenticate them.
 
+Frame capture first tries to read the target window through XCB. If the window is partially off screen, the adapter tries to read its pixels through XComposite. If the server lacks support or the image is incomplete before the first repaint, move the window back on screen and check again. Start a new session after the window closes or is remapped.
+
 Classic MAA uses ADB by default. If you set maa_backend to x11 or rrwl, use a local MaaCore build that supports [PlayTools v3](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/v6.17.5/src/MaaCore/Controller/PlayToolsController.cpp). Version v6.17.5 has been verified. On Linux, the adapter uses an ephemeral loopback port and checks /proc/self/fd to confirm that the connection belongs to the current process. Window mode requires no serial. Set `"start_game_enabled":false` in StartUp. The adapter fits the window image into 1280×720 without stretching, fills unused space with black, maps touch coordinates back to the original image, and rejects touches in the padding. Prefer a 16:9 game window. At other aspect ratios, the game's interface may fall outside the recognition regions defined by MAA resources.
 
 For rrwl, switch to `"maa_backend":"rrwl","video":"rrwl"` and identify the window with socket and window as described below. For PI v2, set `"backend":"x11"` or `"backend":"rrwl"` separately, using the same window and the project's controller and resource. X11 mode supports Custom, Linux, WlRoots, and Win32 desktop controllers. It provides frame capture, single-touch taps and drags, and common keys. Text input and application lifecycle management are unavailable.
@@ -124,7 +126,41 @@ When using the repository's test project, adjust the paths for your system. The 
 }
 ```
 
-With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl supports only wl_shm clients, so some games that require a GPU cannot run directly on it. A browser using software rendering can connect as a regular Wayland application. The platform does not automatically start containers or browsers or sign in to games.
+With backend set to rrwl, a custom controller captures the window and injects input. With MaaEnd's Wlroots profile, this adapter can replace the original controller and uses evdev key codes. rrwl defaults to Pixman, which suits applications that support wl_shm. The platform does not automatically start containers or browsers or sign in to games.
+
+### Dedicated GPU display
+
+For hardware rendering, start a build with EGL and linear DMA-BUF support from the [rrwl](https://github.com/yuioto/rrwl) directory. Select a render node that matches your local permissions and graphics card. The client and compositor should use the same GPU.
+
+```sh
+# Terminal 1
+RRWL_INSTANCE=play RRWL_LAYOUT=fullscreen RRWL_RENDER_NODE=/dev/dri/renderD128 \
+  ./target/release/rrwl serve 1280 720
+# Terminal 2. Replace the example command with a local foreground application
+RRWL_INSTANCE=play scripts/with-xwayland.py vkcube --wsi xcb
+# Terminal 3. Check the renderer, window ID, and socket directory
+RRWL_INSTANCE=play ./target/release/rrwl read /output/info
+RRWL_INSTANCE=play ./target/release/rrwl ls /windows
+echo "$XDG_RUNTIME_DIR/rrwl-play/control.sock"
+```
+
+The example below points classic MAA and video at the same window. Set socket and window from the previous command's output and start with a read-only maa_window check. Remote takeover requires enabling allow_control separately. This setting leaves authorized automation tasks unrestricted.
+
+```json
+{
+  "python": "/opt/worker/bin/python",
+  "maa": "/opt/maa",
+  "maa_backend": "rrwl",
+  "video": "rrwl",
+  "socket": "/run/user/1000/rrwl-play/control.sock",
+  "window": 1,
+  "allow_control": false
+}
+```
+
+A rootful Xwayland instance occupies one rrwl window. Capture includes everything visible on that display, and input follows the display's focus and coordinates. Run only programs from the same trust group in each instance. If an application forwards its launch request to an existing desktop process, check the video first. The helper script exits with the foreground process. Verify the window ID again after restarting the display.
+
+### Viewing and taking control
 
 Use a version of rrwl that supports `guard`. The input process opens a guard connection when it sends its first keyboard or mouse event. If it exits unexpectedly, the compositor releases the keys and mouse buttons held in that window. Operators should still avoid competing for the same seat. In the rrwl repository, run `scripts/check-web.py` to verify that Chrome runs as a Wayland client, repaints, and accepts input.
 
