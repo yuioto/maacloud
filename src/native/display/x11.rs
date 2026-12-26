@@ -14,7 +14,7 @@ use x11rb::{
 };
 
 x11rb::atom_manager! {
-    Atoms: AtomCookies { _NET_CLIENT_LIST, _NET_WM_NAME, _NET_WM_PID }
+    Atoms: AtomCookies { _NET_CLIENT_LIST, _NET_WM_NAME, _NET_WM_PID, }
 }
 
 #[derive(PartialEq)]
