@@ -72,6 +72,10 @@ MaaFramework selects ADB methods automatically by default. To require standard A
 
 The node supports a common subset of [ProjectInterface v2](https://maafw.com/docs/3.3-ProjectInterfaceV2/), including JSONC, import, nested options, resource overlays, presets, and external Agents. Checkbox groups enforce min_count and max_count and merge selections in the order declared in cases. Presets filter out disabled tasks and those incompatible with the controller. Manually entered lists report incompatible entries as errors. The JSON editor supports multiple tasks and the global and pretask objects. The hotkey table covers Latin letters, digits, F1–F12, and common modifiers. Coverage of upstream extensions, option validation methods, and platform controllers is incomplete. Win32 binds to a local hwnd and requires separate verification on Windows.
 
+Before saving a template, creating a schedule, or starting a task, the Agent checks the task list locally against the current PI manifest. This check runs without launching the game or extensions and cannot guarantee a successful run. The UI hides values for options marked `password:true` and currently rejects input for these fields. Sign in locally on the device. Keep passwords out of JSON, names, and ordinary parameters. Regular tasks, templates, and execution logs are stored in plaintext on the node.
+
+When a WlRoots or Linux controller declares `use_win32_vk_code`, the adapter converts both fixed keys and dynamic hotkeys to rrwl evdev key codes. It supports key combination placeholders such as `{K}.primary` and `{K}.modifier1`. It rejects missing modifiers and unmapped virtual keys. Native evdev codes and browser input pass through unchanged.
+
 ## rrwl and browsers
 
 ```sh
@@ -100,6 +104,6 @@ With backend set to rrwl, a custom controller captures the window and injects in
 
 Use a version of rrwl that supports `guard`. The input process opens a guard connection when it sends its first keyboard or mouse event. If it exits unexpectedly, the compositor releases the keys and mouse buttons held in that window. Operators should still avoid competing for the same seat. In the rrwl repository, run `scripts/check-web.py` to verify that Chrome runs as a Wayland client, repaints, and accepts input.
 
-Set video to rrwl or adb. By default, allow_control is off. When enabled, authorized users can take control after stopping automation. Click the video to give it keyboard focus. rrwl supports left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, restart the task manually. Each node accepts one video session at a time, for up to five minutes.
+Set video to rrwl or adb. By default, allow_control is off. When control is enabled, the browser puts the user-confirmed run ID in the signed offer's stop_run_id field. The node stops that task and transfers control in one request. If the ID has changed, the node refuses to stop the task. If the subsequent handshake fails, the task does not resume automatically. Click the video to give it keyboard focus. rrwl supports left clicks, dragging, and common keys. ADB supports taps and swipes. After you disconnect or the session ends, the usual grace period still applies to other scheduled jobs that have fallen due. Each node accepts one video session at a time, for up to five minutes.
 
 WebRTC uses only host candidates by default. You can set stun in local.json and set MAACLOUD_STUN separately when starting the UI. Use a trusted service's stun: URI. If a direct connection fails, video never falls back to a server relay. Connectivity across restrictive NATs is not guaranteed. TURN is currently unsupported. The coordinator has no media upload endpoint.
