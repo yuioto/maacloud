@@ -105,7 +105,10 @@ def _classic(cfg, job, stack):
     print("MaaCore", api("GetVersion", text)().decode())
     if not api("SetUserDir", boolean, text)(os.fsencode(Path.cwd())):
         raise RuntimeError("MaaCore user directory")
-    if not api("LoadResource", boolean, text)(os.fsencode(root)):
+    # MaaCore expects the parent of resource/. Some packages keep libraries
+    # and data in separate directories, e.g. lib/ and share/maa/.
+    resources = Path(cfg.get("maa_resource_root", root)).resolve()
+    if not api("LoadResource", boolean, text)(os.fsencode(resources)):
         raise RuntimeError("MaaCore resources")
     instance = api("CreateEx", handle, callback, handle)(event, None)
     if not instance:
