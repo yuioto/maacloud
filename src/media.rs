@@ -21,12 +21,21 @@ impl Runner {
             matches!(self.cfg["video"].as_str(), Some("adb" | "rrwl")),
             "Enable video in the node configuration"
         );
+        let sdp = field(req, "sdp")?;
+        ensure!(
+            sdp.len() < 65536 && sdp.starts_with("v=0") && sdp.contains("m=video "),
+            "invalid SDP"
+        );
         let control = req["control"] == true;
         if control {
             ensure!(self.cfg["allow_control"] == true, "Node has not authorized manual takeover");
+            // Process the confirmed stop and seat handover in one agent turn.
+            // A stale confirmation cannot cancel a different run.
+            if let Some(id) = req.get("stop_run_id") {
+                self.execute(&json!({"action":"stop","id":id}))?;
+            }
             ensure!(!self.busy(), "Stop the automation task first");
         }
-        ensure!(field(req, "sdp")?.len() < 65536, "invalid SDP");
         let mut worker = Worker::launch(
             &self.dir,
             concat!(

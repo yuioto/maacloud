@@ -420,9 +420,9 @@ async function closePeer() {
 async function connect(control) {
   notice();
   if (peer) return;
-  if (control && current) {
-    if (!confirm('Stop this task and take control? The task will stay stopped.')) return;
-    await call({action:'stop',id:current.id});
+  const stop_run_id = control ? current?.id : undefined;
+  if (stop_run_id) {
+    if (!confirm('Stop the current task and take control? The task will stay stopped even if the connection fails.')) return;
   }
   const pc = peer = new RTCPeerConnection({iceServers:ice});
 
@@ -448,7 +448,7 @@ async function connect(control) {
     pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timeout);resolve();}};
   });
   if (pc!==peer) return;
-  const answer = await call({action:'offer',control,sdp:pc.localDescription.sdp},node);
+  const answer = await call({action:'offer',control,stop_run_id,sdp:pc.localDescription.sdp},node);
   if (pc!==peer) return call({action:'disconnect',id:answer.id},node);
   manual = answer.control;
   session = answer.id;

@@ -172,3 +172,20 @@ fn late_poll_preserves_the_actual_mock_deadline_order() -> anyhow::Result<()> {
     assert_eq!(long.execute(&status)?["runs"][0]["state"], "timed_out");
     Ok(())
 }
+
+#[test]
+fn stale_or_unauthorized_handover_never_cancels_a_run() -> anyhow::Result<()> {
+    let d = tempdir()?;
+    let mut r = Runner::load(d.path(), json!({"video":"rrwl","allow_control":true}))?;
+    let run = r.execute(&json!({"action":"start","engine":"mock","seconds":60}))?;
+    let mut offer = json!({"action":"offer","control":true,"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96","stop_run_id":"old"});
+    assert!(r.execute(&offer).is_err());
+    offer["stop_run_id"] = run["id"].clone();
+    r.cfg["allow_control"] = false.into();
+    assert!(r.execute(&offer).is_err());
+    r.cfg["allow_control"] = true.into();
+    offer["sdp"] = "".into();
+    assert!(r.execute(&offer).is_err());
+    assert!(r.busy());
+    Ok(())
+}
