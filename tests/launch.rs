@@ -53,26 +53,47 @@ fn until(mut done: impl FnMut() -> Result<bool>) -> Result<()> {
 #[test]
 #[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires zenity"]
 fn signed_tasks_launch_once_and_follow_owned_restarts() -> Result<()> {
-    exercise(true)
+    exercise(Mode::Wrapped)
 }
 
 #[test]
 #[ignore = "set RRWL_BIN and MAAFW_BINARY_PATH, requires zenity"]
 fn native_wayland_uses_the_bound_display_without_a_wrapper() -> Result<()> {
-    exercise(false)
+    exercise(Mode::Direct)
 }
 
-fn exercise(wrapper: bool) -> Result<()> {
+#[test]
+#[ignore = "set MAA_ROOT, RRWL_BIN and MAAFW_BINARY_PATH, requires Xwayland and zenity"]
+fn two_engines_share_one_private_xwayland() -> Result<()> {
+    exercise(Mode::Xwayland)
+}
+
+#[derive(PartialEq)]
+enum Mode {
+    Wrapped,
+    Direct,
+    Xwayland,
+}
+
+fn exercise(mode: Mode) -> Result<()> {
     let rrwl = fs::canonicalize(env::var("RRWL_BIN")?)?;
     let framework = fs::canonicalize(env::var("MAAFW_BINARY_PATH")?)?;
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
     let temp = tempfile::tempdir()?;
     let root = temp.path();
+    let path = root.join("tools");
+    fs::create_dir(&path)?;
+    if mode == Mode::Xwayland {
+        // Only the two X server programs are discoverable via PATH.
+        for name in ["Xwayland", "xkbcomp"] {
+            std::os::unix::fs::symlink(Path::new("/usr/bin").join(name), path.join(name))?;
+        }
+    }
     let command = |program: &Path| {
         let mut cmd = Command::new(program);
         cmd.current_dir(root)
             .env_clear()
-            .env("PATH", root.join("empty"))
+            .env("PATH", &path)
             .env("XDG_RUNTIME_DIR", root)
             .env("HOME", root)
             .env("RRWL_INSTANCE", "fixture")
@@ -103,9 +124,14 @@ fn exercise(wrapper: bool) -> Result<()> {
         "env":{"GDK_BACKEND":"wayland","GSK_RENDERER":"cairo","RRWL_SOCKET":"/wrong/socket",
             "WAYLAND_SOCKET":"55555","WAYLAND_DISPLAY":"invalid","XDG_RUNTIME_DIR":"/missing"}
     });
-    if !wrapper {
+    if mode == Mode::Direct {
         profile["program"] = json!("/usr/bin/zenity");
         profile["args"] = json!(["--info", "--text=private fixture", "--timeout=90"]);
+    } else if mode == Mode::Xwayland {
+        profile["args"]
+            .as_array_mut()
+            .unwrap()
+            .insert(1, json!("--xwayland"));
     }
     fs::write(root.join("game.json"), profile.to_string())?;
     ensure!(
@@ -120,6 +146,14 @@ fn exercise(wrapper: bool) -> Result<()> {
             .status()?
             .success()
     );
+    if mode == Mode::Xwayland {
+        let file = root.join("agent/fixture/local.json");
+        let mut cfg: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        cfg["maa"] = json!(fs::canonicalize(env::var("MAA_ROOT")?)?);
+        cfg["maa_backend"] = json!("rrwl");
+        cfg["maa_tasks"] = json!(["Custom"]);
+        fs::write(file, cfg.to_string())?;
+    }
     let mut relay = ChildProcess::start(node().args(["serve", "relay", "127.0.0.1:0"]))?;
     let address = relay.greeting()?;
     let url = format!(
@@ -161,7 +195,23 @@ fn exercise(wrapper: bool) -> Result<()> {
     ensure!(call(json!({"action":"start","engine":"maafw","tasks":[{"name":"unknown"}]})).is_err());
     ensure!(info()?["next_window_id"] == 1);
     let job = json!({"action":"start","engine":"maafw","tasks":[{"name":"Click"}],"timeout":15});
-    run(job.clone())?;
+    if mode == Mode::Xwayland {
+        run(json!({"action":"start","engine":"maa","tasks":[
+            {"type":"Custom","params":{"task_names":["AwardCheckSkip"]}}],"timeout":15}))?;
+        until(|| {
+            let pixels = command(&rrwl)
+                .args(["read", "/windows/1/frame.rgba"])
+                .output()?;
+            Ok(pixels.status.success()
+                && pixels
+                    .stdout
+                    .chunks_exact(4)
+                    .step_by(997)
+                    .any(|px| px[0] > 120 && px[1] > 120))
+        })?;
+    } else {
+        run(job.clone())?;
+    }
     run(job.clone())?;
     let display = info()?;
     ensure!(display["next_window_id"] == 2 && display["window_count"] == 1);
