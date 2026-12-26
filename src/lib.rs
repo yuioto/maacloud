@@ -1,4 +1,5 @@
 //! End-to-end command authentication for MaaCloud.
+pub mod inbox;
 
 use anyhow::{Result, anyhow, ensure};
 use chacha20poly1305::{
@@ -68,7 +69,7 @@ pub fn seal(
 }
 
 /// Caller supplies a locally pinned signer and must durably claim the ticket before dispatch.
-pub fn open(
+fn open(
     trusted: &VerifyingKey<MlDsa65>,
     recipient: &DecapsulationKey,
     now: u64,
