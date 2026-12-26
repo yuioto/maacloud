@@ -42,3 +42,100 @@ def manifest(root):
     for name in pi.get("import", []):
         load(name)
     return pi
+
+
+def named(items, name):
+    for item in items:
+        if item["name"] == name:
+            return item
+    raise ValueError(f"unknown project item: {name}")
+
+
+def active(item, controller, resource):
+    return (not item.get("controller") or controller in item["controller"]) and (
+        not item.get("resource") or resource in item["resource"])
+
+
+def merge(dst, src):
+    for key, value in src.items():
+        if isinstance(value, dict):
+            if not isinstance(dst.get(key), dict):
+                dst[key] = {}
+            merge(dst[key], value)
+        else:
+            dst[key] = value
+
+
+def interpolate(obj, fields):
+    if isinstance(obj, dict):
+        return {k: interpolate(v, fields) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [interpolate(v, fields) for v in obj]
+    if not isinstance(obj, str):
+        return obj
+    if obj.startswith("{") and obj.endswith("}") and obj[1:-1] in fields:
+        return fields[obj[1:-1]]
+    return re.sub(r"\{([^{}]+)\}", lambda m: str(fields.get(m[1], m[0])), obj)
+
+
+def resolve(pi, controller, resource, item, global_values=None):
+    task = named(pi["task"], item["name"])
+    ctrl = named(pi["controller"], controller)
+    res = named(pi["resource"], resource)
+    if not active(task, controller, resource) or not active(res, controller, resource):
+        raise ValueError("task or resource incompatible with controller")
+    result = {}
+    values = {**(global_values or {}), **item.get("option", {})}
+    used = set()
+
+    def apply(key, stack=()):
+        if key in stack:
+            raise ValueError("cyclic option")
+        opt = pi["option"][key]
+        if not active(opt, controller, resource):
+            return
+        used.add(key)
+        kind = opt.get("type", "select")
+        value = values.get(key, opt.get("default_case"))
+        if kind in ("input", "hotkey"):
+            fields = {}
+            for spec in opt.get("inputs", opt.get("hotkeys", [])):
+                name = spec["name"]
+                text = str((value or {}).get(name, spec.get("default", "")))
+                if spec.get("verify") and not re.fullmatch(spec["verify"], text):
+                    raise ValueError(f"invalid input {name}")
+                if kind == "hotkey":
+                    if len(text) != 1 or not text.isascii():
+                        raise ValueError("only single ASCII key bindings supported")
+                    fields[name + ".primary"] = ord(text.upper())
+                else:
+                    cast = {"int": int, "float": float, "bool": lambda x: json.loads(x.lower()),
+                            "string": str}[spec.get("pipeline_type", "string")]
+                    fields[name] = cast(text)
+            merge(result, interpolate(opt.get("pipeline_override", {}), fields))
+        elif kind in ("switch", "select", "checkbox"):
+            cases = opt["cases"]
+            if value is None:
+                value = [] if kind == "checkbox" else cases[0]["name"]
+            choices = value if kind == "checkbox" else [value]
+            if not isinstance(choices, list):
+                raise ValueError("checkbox requires an array")
+            for name in choices:
+                case = named(cases, name)
+                merge(result, case.get("pipeline_override", {}))
+                for child in case.get("option", []):
+                    apply(child, (*stack, key))
+        else:
+            raise ValueError(f"unsupported option {kind}")
+        for child in opt.get("option", []):
+            apply(child, (*stack, key))
+
+    for key in pi.get("global_option", []) + res.get("option", []) + ctrl.get("option", []):
+        apply(key)
+    merge(result, task.get("pipeline_override", {}))
+    for key in task.get("option", []):
+        apply(key)
+    unknown = set(item.get("option", {})) - used
+    if unknown:
+        raise ValueError(f"inactive options: {sorted(unknown)}")
+    return task["entry"], result
